@@ -158,7 +158,7 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 
 ### 홈의 최근 방문
 
-`GET /api/v1/visits/recent?limit=8`은 날짜가 있는 내 확정 방문을 최대 20건까지 조회한다. 기본 한도는 8이다. 날짜와 알려진 시각의 내림차순으로 조회하고, 같은 날의 시간 미상 방문은 알려진 시각 뒤에 둔다. 정렬 값이 같으면 ID 내림차순을 사용한다. 응답은 `[{id, localDate, localTime, placeName, note, coverThumbnailUrl}]`이다. 날짜 미상은 타임라인에서 볼 수 있다.
+`GET /api/v1/visits/recent?limit=8`은 날짜가 있는 내 확정 방문을 1~8건까지 조회한다. 기본 한도는 8이다. 날짜와 알려진 시각의 내림차순으로 조회하고, 같은 날의 시간 미상 방문은 알려진 시각 뒤에 둔다. 정렬 값이 같으면 ID 내림차순을 사용한다. 응답은 `[{id, localDate, localTime, placeName, note, coverThumbnailUrl}]`이다. 날짜 미상은 타임라인에서 볼 수 있다.
 
 ### 장소 검색과 확정
 
