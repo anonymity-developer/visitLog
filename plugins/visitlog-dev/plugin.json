@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "visitlog-dev",
+  "version": "0.1.0",
+  "description": "VisitLog feature development and verification workflows.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "VisitLog Dev",
+        "shortDescription": "Plan changes and verify VisitLog's photo-to-visit flows."
+      }
+    }
+  }
+}
