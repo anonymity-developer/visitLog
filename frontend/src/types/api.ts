@@ -12,6 +12,9 @@ export interface ApiError {
     | 'VERSION_CONFLICT'
     | 'IDEMPOTENCY_CONFLICT'
     | 'DRAFT_CONFIRMED'
+    | 'METHOD_NOT_ALLOWED'
+    | 'NOT_ACCEPTABLE'
+    | 'INTERNAL_ERROR'
     | string
   message: string
   details?: unknown[]
@@ -61,7 +64,7 @@ export interface MapPinVisit {
   id: number
   localDate: string
   localTime: string | null
-  coverThumbnailUrl: string
+  coverThumbnailUrl: string | null
 }
 
 export interface MapPin {

@@ -1,6 +1,6 @@
 # 진행 현황과 다음 단계
 
-최종 갱신: 2026-12-21 (main `ccde35e` 기준). 단계가 끝날 때마다 이 문서를 갱신한다.
+최종 갱신: 2026-12-21 (`feat/visit-cycle`, 1단계 구현). 단계가 끝날 때마다 이 문서를 갱신한다.
 
 ## 현재 상태
 
@@ -8,13 +8,14 @@
 | --- | --- | --- |
 | 기획·아키텍처·API 문서 | 완료 | `docs/product.md`, `architecture.md`, `data-api.md`, `implementation.md`, `evaluation.md` |
 | Codex 하네스 | 완료 (플러그인 활성화·서브에이전트 실동작은 미검증) | `AGENTS.md`, `codex.md`, `.codex/` |
-| Claude Code 하네스 | 이번 브랜치에서 추가 | `CLAUDE.md`, `.claude/` |
+| Claude Code 하네스 | 완료 | `CLAUDE.md`, `.claude/` |
 | 개발 환경 | 완료 | Spring Boot 3.5 + Java 21, Vue 3 + Vite, MySQL 8.4, Flyway, Compose |
 | 환경 검증 | 부분 | Maven 빌드, npm 빌드, 실제 MySQL 연결, Flyway 테스트 마이그레이션은 통과. 컨테이너 3개 동시 기동(`scripts/smoke.sh`)은 Docker 없는 환경에서 미실행 |
-| 기능 코드 | 없음 | 백엔드는 `VisitLogApplication`과 헬스 체크만, 프런트는 연결 상태 화면만 있음. 마이그레이션 파일 없음 |
-| 테스트 | 없음 | `src/test` 없음 |
+| 1단계 백엔드 | 코드 완료, **빌드·테스트 미실행** | 계약의 13개 엔드포인트, V1/V2 마이그레이션, MockMvc 통합 테스트 19개(H2 MySQL 모드). 작업 환경에서 Maven Central이 차단돼 컴파일도 못 함 |
+| 1단계 프런트 | 완료, 빌드 통과 | 업로드, 초안 편집, 타임라인, 지도(Leaflet + OSM 타일), 방문 상세. mock 백엔드로 브라우저 시나리오 확인 |
+| 실연동 | 미실행 | 실제 백엔드 + MySQL + 브라우저 종단 흐름은 Maven·Docker가 되는 환경에서 확인 필요 |
 
-정리하면 문서와 개발 환경까지 끝났고, 사용자에게 보이는 기능은 아직 시작 전이다.
+정리하면 1단계 코드는 양쪽 다 작성됐고 프런트는 검증됐다. 백엔드는 한 번도 컴파일되지 않았으므로, 다음 작업자가 가장 먼저 `./mvnw verify`를 돌려야 한다.
 
 ## 구현 단계
 
@@ -24,22 +25,36 @@
 | 2. 자동 분석과 복구 | EXIF 추출, 시간·거리 묶음, OCR, 장소 API 후보, 비동기 워커, 재시도 | 간판과 GPS로 장소를 제안하고, GPS 누락·옆 가게 선택에서도 사용자가 고쳐 저장함. 재시도해도 확정 값 유지 |
 | 3. AI 품질 검증과 제출 | 애매한 장소에만 AI 적용, 기본/개선 프롬프트 비교, 통합 테스트, 발표 | Recall@3, 잘못된 단정 건수, 처리 시간을 실측하고 대표 시나리오를 재현 |
 
-## 1단계 작업 목록
+## 1단계 결정과 결과
 
-시작 전에 정할 것:
-1. 인증 방식. 문서는 "인증 세션의 userId"만 정했다. MVP는 고정 데모 사용자 + 헤더/세션 스텁으로 시작하되, 모든 쿼리를 userId로 제한하고 타 사용자 404 테스트를 둔다.
-2. 사진 저장소. 로컬 비공개 디렉터리(Compose 볼륨)로 시작한다.
-3. 지도 SDK. 카카오 지도 접근 조건과 키 발급을 확인한다. 키가 늦으면 1단계는 좌표 목록 + 핀 목록 UI로 먼저 만든다.
+결정:
+- 인증은 `X-User-Id` 헤더 스텁(데모 사용자 1, 2). 썸네일 `<img>`만 `?u=` 허용. 실제 로그인 도입 시 해석기만 교체.
+- 사진은 `visitlog.storage.dir`(로컬 `.data/photos`, Compose는 `photo-data` 볼륨)에 `{userId}/{uuid}`로 저장. 썸네일은 긴 변 480px JPEG 재인코딩으로 EXIF 제거.
+- 지도는 키가 필요 없는 Leaflet + OpenStreetMap 타일. 타일 요청에 보고 있는 지역이 OSM 서버로 전송된다. 카카오 지도로 바꿀지는 2단계에서 장소 API와 함께 결정.
+- 테스트 DB는 H2(MODE=MySQL). MySQL 8.4 적용은 smoke로 별도 확인.
 
-작업 순서 (메인이 계약을 먼저 확정):
-1. 계약: `V1__init.sql`(UploadBatch, Photo, VisitDraft, DraftPhoto, Place, Visit, VisitPhoto)과 DTO·오류 형식 확정.
-2. `backend`: 업로드(파일 시그니처 검사, 20장·장당 10MB·합계 60MB, 멱등 키), 초안 조회·수정·병합·분리, 확정(멱등), 방문 목록·지도 핀 조회.
-3. `frontend`(병렬): 업로드 화면, 초안 편집(사진 이동, 장소·날짜 입력), 날짜 필터 공유 타임라인·지도.
-4. 통합 후 `qa`와 `reviewer`: 이틀치 흐름, 잘못된 파일, 중복 확정, 타 사용자 접근.
-5. 이 문서와 `docs/evaluation.md` 증거 갱신.
+검증 결과:
+
+| 항목 | 결과 |
+| --- | --- |
+| 프런트 `npm ci && npm run build` | 통과 |
+| 프런트 mock + Playwright (흐름 37개, 리뷰 수정 19개 체크) | 통과. 실제 백엔드 아님 |
+| 업로드 파일 검사(`ImageInspector`) 단독 javac 하네스 | 통과. 정상 JPEG/PNG 접수, 텍스트·확장자 위조 `UNSUPPORTED_TYPE`, 헤더만·잘린 파일 `DECODE_FAILED`, 빈 파일 `EMPTY_FILE`, 2만×2만 헤더 PNG 거부, 썸네일 EXIF 제거 |
+| 프런트·백엔드 계약 교차 확인, SQL 식별자 대조 | 불일치 없음 |
+| 리뷰 | 높음 0건. 중간 3건(초안 version 우회, 대형 이미지 메모리, 413 대신 연결 끊김) 수정 완료 |
+| 백엔드 `./mvnw verify` | **미실행** (Maven Central 차단) |
+| MySQL 8.4 마이그레이션, Docker smoke, 실서버 413, 실브라우저 종단 흐름 | **미실행** (Docker 데몬 없음) |
+
+## 다음 작업 (순서대로)
+
+1. Maven이 되는 환경(로컬 PC 등)에서 `cd backend && ./mvnw verify`. 컴파일·테스트 실패를 고친다. 리뷰어가 짚은 위험: H2 + Flyway 조합, `Db.insert`의 생성 키 처리.
+2. `cp .env.example .env && bash scripts/smoke.sh`로 MySQL 8.4에서 V1/V2 적용 확인.
+3. 실제 서버로 종단 흐름: 이틀치 샘플 6장 업로드 → 초안 분리 → 같은 장소를 두 날짜로 확정 → 지도 핀 1개(방문 2)·타임라인 2건 → 날짜 필터 → 사용자 2로 전환해 404. 11MB 파일로 413 확인. 화면 캡처를 `docs/evaluation.md` 증거로 남긴다.
+4. 남은 1단계 공백: 방문 수정·삭제(`PATCH`/`DELETE /visits/{id}`), 동시 확정 테스트, 고아 파일 정리 작업.
 
 ## 2~3단계 선행 확인
 
+- 2단계 시작점: `UploadService`에서 초안 1개를 만드는 부분을 분석 작업 등록으로 바꾸고, EXIF 촬영 시각·GPS로 `visit_draft.local_date`·초안 묶음을 제안한다. 사용자 편집 값 보호(초안 version)는 1단계 구조를 그대로 쓴다.
 - 카카오 로컬 API 키 발급과 밀집 상권에서 후보 품질 표본 확인
 - OCR 선택(로컬 Tesseract 등)과 한글 간판 샘플 정확도 확인
 - 직접 찍은 샘플 사진과 정답 라벨(사진별 방문 ID, 장소, 날짜, GPS 누락 여부) 작성. 튜닝용과 최종 평가용 분리
@@ -47,6 +62,8 @@
 
 ## 알려진 공백
 
-- Docker 컨테이너 기동 검증(`scripts/smoke.sh`) 미실행
+- 백엔드 빌드·테스트와 Docker 컨테이너 기동 검증(`scripts/smoke.sh`) 미실행
+- 썸네일이 EXIF 회전값을 무시함(세로 사진이 눕혀 보임). 2단계 EXIF 추출에서 처리
+- 디코더 경고가 하나라도 나면 거부함. 실제 휴대폰 사진으로 거부율 확인 필요
 - Codex 플러그인 활성화와 서브에이전트 실동작 미검증
 - 원본 프로젝트 명세서 미확보 (`docs/evaluation.md`의 명세 충족 항목 확정 대기)

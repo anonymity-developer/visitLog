@@ -11,6 +11,11 @@ spring:
       max-file-size: 10MB
       max-request-size: 60MB
 
+server:
+  tomcat:
+    # Read the rest of an over-limit upload so the client gets 413 instead of a reset connection.
+    max-swallow-size: -1
+
 visitlog:
   storage:
     dir: ${VISITLOG_STORAGE_DIR:./.data/photos}

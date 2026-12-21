@@ -40,7 +40,7 @@ pnpm-debug.log*
 Thumbs.db
 
 # Local storage and runtime output
-/.data/
+.data/
 /.local/
 /uploads/
 *.log

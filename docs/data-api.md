@@ -51,7 +51,7 @@
 
 - **인증 스텁.** 모든 `/api/v1` 요청은 `X-User-Id` 헤더(데모 사용자 `1`, `2`)를 보낸다. 없거나 존재하지 않는 사용자면 `401`. 실제 로그인 도입 시 이 해석기만 교체한다.
 - **오류 형식.** `{"code": "...", "message": "...", "details": [...]?}`
-- **오류 코드.** `UNAUTHORIZED` 401, `NOT_FOUND` 404(없음 또는 다른 사용자 소유), `VALIDATION` 400, `PAYLOAD_TOO_LARGE` 413, `VERSION_CONFLICT` 409, `IDEMPOTENCY_CONFLICT` 409, `DRAFT_CONFIRMED` 409(확정된 초안 편집·이동 시도).
+- **오류 코드.** `UNAUTHORIZED` 401, `NOT_FOUND` 404(없음 또는 다른 사용자 소유), `VALIDATION` 400, `PAYLOAD_TOO_LARGE` 413, `VERSION_CONFLICT` 409, `IDEMPOTENCY_CONFLICT` 409, `DRAFT_CONFIRMED` 409(확정된 초안 편집·이동 시도), `METHOD_NOT_ALLOWED` 405, `NOT_ACCEPTABLE` 406, `INTERNAL_ERROR` 500.
 - **날짜·시각.** `localDate`는 `YYYY-MM-DD`, `localTime`은 `HH:mm`. 둘 다 사용자가 입력한 현지 값이며 시간대 변환을 하지 않는다.
 - **사진 URL.** 응답의 `thumbnailUrl`은 `/api/v1/photos/{id}/thumbnail`. 브라우저는 `<img>`로 헤더를 보낼 수 없으므로 썸네일 요청은 `?u={userId}` 쿼리도 허용한다(1단계 데모 한정, 소유권 검증은 동일).
 
@@ -64,14 +64,14 @@ Draft      { id, batchId, version, status: "OPEN"|"CONFIRMED", localDate|null, l
              place: Place|null, companion|null, note|null, photos: Photo[], visitId|null }
 Visit      { id, localDate, localTime|null, place: Place|null, companion|null, note|null,
              photos: Photo[], sourceDraftId }
-MapPin     { place: Place, visitCount, visits: [{ id, localDate, localTime|null, coverThumbnailUrl }] }
+MapPin     { place: Place, visitCount, visits: [{ id, localDate, localTime|null, coverThumbnailUrl|null }] }
 ```
 
 ### 엔드포인트
 
 | 메서드·경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 받은 사진 전부를 초안 1개에 넣는다. 같은 키·같은 파일 재전송은 `200`과 처음 응답, 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
+| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 받은 사진 전부를 초안 1개에 넣는다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
 | `GET /api/v1/uploads/{batchId}` | | `{batchId, status: "READY", photoCount, draftCount, openDraftCount, createdAt}` |
 | `GET /api/v1/uploads/{batchId}/drafts` | | `Draft[]` id 오름차순 |
 | `POST /api/v1/uploads/{batchId}/drafts` | `{}` | `201 Draft` 빈 초안 |
@@ -89,7 +89,8 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate, localTime|null,
 ### 업로드 검증
 
 - 형식은 JPEG·PNG. 확장자나 Content-Type이 아니라 파일 시그니처와 실제 디코딩으로 판단한다. 실패 코드는 `UNSUPPORTED_TYPE`(시그니처 불일치), `DECODE_FAILED`(디코딩 실패), `EMPTY_FILE`.
-- 장당 10MB, 요청 전체 60MB, 21장 이상은 `400`. 한도 초과 요청은 `413 PAYLOAD_TOO_LARGE`.
+- 장당 10MB, multipart 요청 전체 60MB(헤더 포함), 21장 이상은 `400`. 한도 초과 요청은 `413 PAYLOAD_TOO_LARGE`. 프런트는 한도를 넘는 선택을 전송 전에 막는다.
+- 디코딩은 썸네일 크기에 맞춰 서브샘플링하고, 4천만 화소를 넘는 이미지는 `DECODE_FAILED`로 거부한다. EXIF 회전값 반영은 2단계에서 EXIF 추출과 함께 처리한다.
 - 원본은 `visitlog.storage.dir`(기본 `./.data/photos`) 아래 사용자별 디렉터리에 무작위 키로 저장한다. 원래 파일 이름은 DB와 응답에만 두고 로그에 남기지 않는다.
 - DB 기록이 실패하면 저장한 파일을 지운다.
 

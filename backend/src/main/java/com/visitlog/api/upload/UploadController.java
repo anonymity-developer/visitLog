@@ -1,0 +1,43 @@
+package com.visitlog.api.upload;
+
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.visitlog.api.common.CurrentUser;
+import com.visitlog.api.upload.UploadDtos.BatchDto;
+import com.visitlog.api.upload.UploadDtos.UploadResponse;
+import com.visitlog.api.upload.UploadDtos.UploadResult;
+
+@RestController
+@RequestMapping("/api/v1/uploads")
+public class UploadController {
+
+    private final UploadService uploads;
+
+    public UploadController(UploadService uploads) {
+        this.uploads = uploads;
+    }
+
+    @PostMapping
+    public ResponseEntity<UploadResponse> upload(CurrentUser user,
+                                                 @RequestHeader(name = "Idempotency-Key", required = false) String key,
+                                                 @RequestParam(name = "photos", required = false) List<MultipartFile> photos) {
+        UploadResult result = uploads.upload(user, key, photos);
+        return ResponseEntity.status(result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(result.response());
+    }
+
+    @GetMapping("/{batchId}")
+    public BatchDto get(CurrentUser user, @PathVariable("batchId") long batchId) {
+        return uploads.getBatch(user, batchId);
+    }
+}

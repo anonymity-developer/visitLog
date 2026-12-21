@@ -1,0 +1,452 @@
+package com.visitlog.api.draft;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.visitlog.api.common.ApiException;
+import com.visitlog.api.common.CurrentUser;
+import com.visitlog.api.common.Db;
+import com.visitlog.api.common.Inputs;
+import com.visitlog.api.draft.DraftDtos.ConfirmDraftRequest;
+import com.visitlog.api.draft.DraftDtos.ConfirmResult;
+import com.visitlog.api.draft.DraftDtos.DraftDto;
+import com.visitlog.api.draft.DraftDtos.MovePhotosRequest;
+import com.visitlog.api.draft.DraftDtos.UpdateDraftRequest;
+import com.visitlog.api.photo.PhotoDto;
+import com.visitlog.api.photo.PhotoQueries;
+import com.visitlog.api.place.PlaceDto;
+import com.visitlog.api.place.PlaceService;
+import com.visitlog.api.visit.VisitDto;
+import com.visitlog.api.visit.VisitService;
+
+/**
+ * Draft editing and confirmation. Every statement is scoped by user_id; edits use a conditional
+ * UPDATE on (version, status = 'OPEN') so stale or confirmed drafts are never overwritten.
+ */
+@Service
+public class DraftService {
+
+    static final String OPEN = "OPEN";
+    static final String CONFIRMED = "CONFIRMED";
+    private static final int COMPANION_MAX = 100;
+    private static final int NOTE_MAX = 1000;
+    private static final int MOVE_MAX = 100;
+    private static final String COLUMNS =
+            "id, batch_id, version, status, local_date, local_time, place_id, companion, note";
+
+    private final JdbcClient jdbc;
+    private final TransactionTemplate tx;
+    private final PhotoQueries photos;
+    private final PlaceService places;
+    private final VisitService visits;
+
+    public DraftService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
+                        PlaceService places, VisitService visits) {
+        this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(transactionManager);
+        this.photos = photos;
+        this.places = places;
+        this.visits = visits;
+    }
+
+    record DraftRow(long id, long batchId, int version, String status, LocalDate localDate, LocalTime localTime,
+                    Long placeId, String companion, String note) {
+
+        static DraftRow map(ResultSet rs, int rowNum) throws SQLException {
+            return new DraftRow(rs.getLong("id"), rs.getLong("batch_id"), rs.getInt("version"),
+                    rs.getString("status"), rs.getObject("local_date", LocalDate.class),
+                    rs.getObject("local_time", LocalTime.class), rs.getObject("place_id", Long.class),
+                    rs.getString("companion"), rs.getString("note"));
+        }
+
+        boolean confirmed() {
+            return CONFIRMED.equals(status);
+        }
+    }
+
+    private record PhotoLocation(long photoId, long draftId, String draftStatus) {
+    }
+
+    /** Thrown inside a transaction when the conditional confirm UPDATE matched no row. */
+    private static final class ConfirmLostException extends RuntimeException {
+        ConfirmLostException() {
+            super(null, null, false, false);
+        }
+    }
+
+    // ---------------------------------------------------------------- reads
+
+    public List<DraftDto> listDrafts(CurrentUser user, long batchId) {
+        requireBatch(user.id(), batchId);
+        return toDtos(user.id(), findDraftsOfBatch(user.id(), batchId));
+    }
+
+    // ---------------------------------------------------------------- create / delete
+
+    public DraftDto createDraft(CurrentUser user, long batchId) {
+        requireBatch(user.id(), batchId);
+        LocalDateTime now = Inputs.nowUtc();
+        long id = Db.insert(jdbc.sql("""
+                        INSERT INTO visit_draft (user_id, batch_id, version, status, created_at, updated_at)
+                        VALUES (:u, :b, 0, 'OPEN', :now, :now)
+                        """)
+                .param("u", user.id())
+                .param("b", batchId)
+                .param("now", now));
+        return getDto(user.id(), id);
+    }
+
+    public void deleteDraft(CurrentUser user, long draftId) {
+        tx.executeWithoutResult(status -> {
+            DraftRow draft = findDraft(user.id(), draftId).orElseThrow(ApiException::notFound);
+            if (draft.confirmed()) {
+                throw ApiException.draftConfirmed();
+            }
+            if (photoCount(draftId) > 0) {
+                throw ApiException.validation("사진이 있는 초안은 삭제할 수 없습니다. 사진을 먼저 옮기세요.");
+            }
+            int deleted = jdbc.sql("""
+                            DELETE FROM visit_draft
+                            WHERE id = :id AND user_id = :u AND status = 'OPEN'
+                              AND NOT EXISTS (SELECT 1 FROM draft_photo dp WHERE dp.draft_id = :id)
+                            """)
+                    .param("id", draftId)
+                    .param("u", user.id())
+                    .update();
+            if (deleted == 0) {
+                throw ApiException.versionConflict();
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- move
+
+    public List<DraftDto> movePhotos(CurrentUser user, long batchId, MovePhotosRequest request) {
+        if (request == null || request.targetDraftId() == null || request.targetVersion() == null
+                || request.photoIds() == null || request.photoIds().isEmpty()) {
+            throw ApiException.validation("photoIds, targetDraftId, targetVersion이 필요합니다.");
+        }
+        if (request.photoIds().stream().anyMatch(Objects::isNull)) {
+            throw ApiException.validation("photoIds에 빈 값이 있습니다.");
+        }
+        Set<Long> photoIds = new LinkedHashSet<>(request.photoIds());
+        if (photoIds.size() > MOVE_MAX) {
+            throw ApiException.validation("한 번에 최대 " + MOVE_MAX + "장까지 옮길 수 있습니다.");
+        }
+        long targetId = request.targetDraftId();
+        int targetVersion = request.targetVersion();
+
+        tx.executeWithoutResult(status -> {
+            requireBatch(user.id(), batchId);
+            DraftRow target = findDraft(user.id(), targetId)
+                    .filter(d -> d.batchId() == batchId)
+                    .orElseThrow(ApiException::notFound);
+            if (target.confirmed()) {
+                throw ApiException.draftConfirmed();
+            }
+            if (target.version() != targetVersion) {
+                throw ApiException.versionConflict();
+            }
+
+            List<PhotoLocation> locations = jdbc.sql("""
+                            SELECT dp.photo_id, dp.draft_id, d.status
+                            FROM draft_photo dp
+                            JOIN visit_draft d ON d.id = dp.draft_id
+                            JOIN photo p ON p.id = dp.photo_id
+                            WHERE dp.photo_id IN (:ids) AND d.batch_id = :b AND d.user_id = :u AND p.user_id = :u
+                            """)
+                    .param("ids", photoIds)
+                    .param("b", batchId)
+                    .param("u", user.id())
+                    .query((rs, n) -> new PhotoLocation(rs.getLong("photo_id"), rs.getLong("draft_id"),
+                            rs.getString("status")))
+                    .list();
+            if (locations.size() != photoIds.size()) {
+                throw ApiException.notFound();
+            }
+            if (locations.stream().anyMatch(l -> CONFIRMED.equals(l.draftStatus()))) {
+                throw ApiException.draftConfirmed();
+            }
+
+            // Lock every involved draft in ascending id order to avoid deadlocks between opposite moves.
+            Set<Long> involved = new TreeSet<>();
+            involved.add(targetId);
+            locations.forEach(l -> involved.add(l.draftId()));
+            LocalDateTime now = Inputs.nowUtc();
+            for (long draftId : involved) {
+                boolean isTarget = draftId == targetId;
+                int updated = jdbc.sql("UPDATE visit_draft SET version = version + 1, updated_at = :now "
+                                + "WHERE id = :id AND user_id = :u AND status = 'OPEN'"
+                                + (isTarget ? " AND version = :v" : ""))
+                        .param("now", now)
+                        .param("id", draftId)
+                        .param("u", user.id())
+                        .param("v", targetVersion)
+                        .update();
+                if (updated == 0) {
+                    throw conflictFor(user.id(), draftId);
+                }
+            }
+
+            Map<Long, Long> currentDraft = new HashMap<>();
+            locations.forEach(l -> currentDraft.put(l.photoId(), l.draftId()));
+            Integer next = jdbc.sql("SELECT COALESCE(MAX(display_order), -1) + 1 FROM draft_photo WHERE draft_id = :d")
+                    .param("d", targetId)
+                    .query(Integer.class)
+                    .single();
+            int order = next == null ? 0 : next;
+            for (Long photoId : photoIds) {
+                long source = currentDraft.get(photoId);
+                if (source == targetId) {
+                    continue;
+                }
+                int moved = jdbc.sql("""
+                                UPDATE draft_photo SET draft_id = :t, display_order = :o
+                                WHERE photo_id = :p AND draft_id = :s
+                                """)
+                        .param("t", targetId)
+                        .param("o", order++)
+                        .param("p", photoId)
+                        .param("s", source)
+                        .update();
+                if (moved == 0) {
+                    throw ApiException.versionConflict();
+                }
+            }
+        });
+        return toDtos(user.id(), findDraftsOfBatch(user.id(), batchId));
+    }
+
+    // ---------------------------------------------------------------- edit
+
+    public DraftDto updateDraft(CurrentUser user, long draftId, UpdateDraftRequest request) {
+        if (request == null || request.version() == null) {
+            throw ApiException.validation("version이 필요합니다.");
+        }
+        LocalDate localDate = Inputs.parseDate(request.localDate(), "localDate");
+        LocalTime localTime = Inputs.parseTime(request.localTime(), "localTime");
+        String companion = Inputs.optionalText(request.companion(), COMPANION_MAX, "companion");
+        String note = Inputs.optionalText(request.note(), NOTE_MAX, "note");
+        int version = request.version();
+
+        tx.executeWithoutResult(status -> {
+            DraftRow draft = findDraft(user.id(), draftId).orElseThrow(ApiException::notFound);
+            if (draft.confirmed()) {
+                throw ApiException.draftConfirmed();
+            }
+            if (request.placeId() != null) {
+                places.requireOwned(user.id(), request.placeId());
+            }
+            int updated = jdbc.sql("""
+                            UPDATE visit_draft
+                            SET local_date = :d, local_time = :t, place_id = :p, companion = :c, note = :n,
+                                version = version + 1, updated_at = :now
+                            WHERE id = :id AND user_id = :u AND version = :v AND status = 'OPEN'
+                            """)
+                    .param("d", localDate, Types.DATE)
+                    .param("t", localTime, Types.TIME)
+                    .param("p", request.placeId(), Types.BIGINT)
+                    .param("c", companion, Types.VARCHAR)
+                    .param("n", note, Types.VARCHAR)
+                    .param("now", Inputs.nowUtc())
+                    .param("id", draftId)
+                    .param("u", user.id())
+                    .param("v", version)
+                    .update();
+            if (updated == 0) {
+                throw conflictFor(user.id(), draftId);
+            }
+        });
+        return getDto(user.id(), draftId);
+    }
+
+    // ---------------------------------------------------------------- confirm
+
+    public ConfirmResult confirm(CurrentUser user, long draftId, ConfirmDraftRequest request) {
+        DraftRow current = findDraft(user.id(), draftId).orElseThrow(ApiException::notFound);
+        if (current.confirmed()) {
+            return new ConfirmResult(existingVisit(user.id(), draftId), false);
+        }
+        if (request == null || request.version() == null) {
+            throw ApiException.validation("version이 필요합니다.");
+        }
+        int version = request.version();
+        Long visitId;
+        try {
+            visitId = tx.execute(status -> {
+                DraftRow draft = findDraft(user.id(), draftId).orElseThrow(ApiException::notFound);
+                if (draft.confirmed()) {
+                    throw new ConfirmLostException();
+                }
+                if (draft.version() != version) {
+                    throw ApiException.versionConflict();
+                }
+                if (draft.localDate() == null) {
+                    throw ApiException.validation("방문 날짜(localDate)를 입력해야 확정할 수 있습니다.");
+                }
+                if (photoCount(draftId) == 0) {
+                    throw ApiException.validation("사진이 1장 이상 있어야 확정할 수 있습니다.");
+                }
+                // The conditional UPDATE is the serialization point: only one request flips OPEN -> CONFIRMED.
+                int updated = jdbc.sql("""
+                                UPDATE visit_draft SET status = 'CONFIRMED', version = version + 1, updated_at = :now
+                                WHERE id = :id AND user_id = :u AND version = :v AND status = 'OPEN'
+                                """)
+                        .param("now", Inputs.nowUtc())
+                        .param("id", draftId)
+                        .param("u", user.id())
+                        .param("v", version)
+                        .update();
+                if (updated == 0) {
+                    throw new ConfirmLostException();
+                }
+                long id = Db.insert(jdbc.sql("""
+                                INSERT INTO visit (user_id, source_draft_id, place_id, local_date, local_time,
+                                                   companion, note, created_at)
+                                VALUES (:u, :d, :p, :date, :time, :c, :n, :now)
+                                """)
+                        .param("u", user.id())
+                        .param("d", draftId)
+                        .param("p", draft.placeId(), Types.BIGINT)
+                        .param("date", draft.localDate(), Types.DATE)
+                        .param("time", draft.localTime(), Types.TIME)
+                        .param("c", draft.companion(), Types.VARCHAR)
+                        .param("n", draft.note(), Types.VARCHAR)
+                        .param("now", Inputs.nowUtc()));
+                record Link(long photoId, int order) {
+                }
+                List<Link> links = jdbc.sql("""
+                                SELECT dp.photo_id, dp.display_order FROM draft_photo dp
+                                JOIN photo p ON p.id = dp.photo_id
+                                WHERE dp.draft_id = :d AND p.user_id = :u
+                                ORDER BY dp.display_order, dp.photo_id
+                                """)
+                        .param("d", draftId)
+                        .param("u", user.id())
+                        .query((rs, n) -> new Link(rs.getLong("photo_id"), rs.getInt("display_order")))
+                        .list();
+                int order = 0;
+                for (Link link : links) {
+                    // visit_photo.photo_id is the primary key: the same photo can never be confirmed twice.
+                    jdbc.sql("INSERT INTO visit_photo (photo_id, visit_id, display_order) VALUES (:p, :v, :o)")
+                            .param("p", link.photoId())
+                            .param("v", id)
+                            .param("o", order++)
+                            .update();
+                }
+                return id;
+            });
+        } catch (ConfirmLostException | DuplicateKeyException e) {
+            // A concurrent request confirmed first (or the version moved on). Re-read outside the rolled-back tx.
+            Optional<VisitDto> winner = visits.findBySourceDraft(user.id(), draftId);
+            if (winner.isPresent()) {
+                return new ConfirmResult(winner.get(), false);
+            }
+            if (e instanceof DuplicateKeyException) {
+                throw ApiException.versionConflict("사진이 이미 다른 방문에 확정되었습니다.");
+            }
+            throw ApiException.versionConflict();
+        }
+        return new ConfirmResult(visits.get(user.id(), Objects.requireNonNull(visitId)), true);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private VisitDto existingVisit(long userId, long draftId) {
+        return visits.findBySourceDraft(userId, draftId)
+                .orElseThrow(() -> new IllegalStateException("Confirmed draft without visit"));
+    }
+
+    private ApiException conflictFor(long userId, long draftId) {
+        Optional<DraftRow> latest = findDraft(userId, draftId);
+        if (latest.isEmpty()) {
+            return ApiException.notFound();
+        }
+        return latest.get().confirmed() ? ApiException.draftConfirmed() : ApiException.versionConflict();
+    }
+
+    private void requireBatch(long userId, long batchId) {
+        Long count = jdbc.sql("SELECT COUNT(*) FROM upload_batch WHERE id = :id AND user_id = :u")
+                .param("id", batchId)
+                .param("u", userId)
+                .query(Long.class)
+                .single();
+        if (count == null || count == 0) {
+            throw ApiException.notFound();
+        }
+    }
+
+    private Optional<DraftRow> findDraft(long userId, long draftId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM visit_draft WHERE id = :id AND user_id = :u")
+                .param("id", draftId)
+                .param("u", userId)
+                .query(DraftRow::map)
+                .optional();
+    }
+
+    private List<DraftRow> findDraftsOfBatch(long userId, long batchId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM visit_draft WHERE batch_id = :b AND user_id = :u ORDER BY id")
+                .param("b", batchId)
+                .param("u", userId)
+                .query(DraftRow::map)
+                .list();
+    }
+
+    private long photoCount(long draftId) {
+        Long count = jdbc.sql("SELECT COUNT(*) FROM draft_photo WHERE draft_id = :d")
+                .param("d", draftId)
+                .query(Long.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    private DraftDto getDto(long userId, long draftId) {
+        DraftRow row = findDraft(userId, draftId).orElseThrow(ApiException::notFound);
+        return toDtos(userId, List.of(row)).get(0);
+    }
+
+    private List<DraftDto> toDtos(long userId, List<DraftRow> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        List<Long> draftIds = rows.stream().map(DraftRow::id).toList();
+        Map<Long, List<PhotoDto>> photosByDraft = photos.byDraftIds(userId, draftIds);
+        Map<Long, PlaceDto> placeById = places.findOwned(userId,
+                rows.stream().map(DraftRow::placeId).filter(Objects::nonNull).distinct().toList());
+        Map<Long, Long> visitByDraft = new HashMap<>();
+        record VisitLink(long draftId, long visitId) {
+        }
+        jdbc.sql("SELECT source_draft_id, id FROM visit WHERE user_id = :u AND source_draft_id IN (:ids)")
+                .param("u", userId)
+                .param("ids", draftIds)
+                .query((rs, n) -> new VisitLink(rs.getLong("source_draft_id"), rs.getLong("id")))
+                .list()
+                .forEach(link -> visitByDraft.put(link.draftId(), link.visitId()));
+        return rows.stream()
+                .map(row -> new DraftDto(row.id(), row.batchId(), row.version(), row.status(),
+                        Inputs.formatDate(row.localDate()), Inputs.formatTime(row.localTime()),
+                        row.placeId() == null ? null : placeById.get(row.placeId()),
+                        row.companion(), row.note(),
+                        photosByDraft.getOrDefault(row.id(), List.of()),
+                        visitByDraft.get(row.id())))
+                .toList();
+    }
+}

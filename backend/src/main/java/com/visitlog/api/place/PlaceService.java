@@ -1,0 +1,100 @@
+package com.visitlog.api.place;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Types;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+
+import com.visitlog.api.common.ApiException;
+import com.visitlog.api.common.CurrentUser;
+import com.visitlog.api.common.Db;
+import com.visitlog.api.common.Inputs;
+
+@Service
+public class PlaceService {
+
+    private static final int NAME_MAX = 100;
+
+    private final JdbcClient jdbc;
+
+    public PlaceService(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<PlaceDto> list(CurrentUser user) {
+        return jdbc.sql("SELECT id, name, latitude, longitude FROM place WHERE user_id = :u ORDER BY name, id")
+                .param("u", user.id())
+                .query((rs, n) -> PlaceDto.map(rs, ""))
+                .list();
+    }
+
+    public PlaceDto create(CurrentUser user, CreatePlaceRequest request) {
+        if (request == null) {
+            throw ApiException.validation("요청 본문이 필요합니다.");
+        }
+        String name = Inputs.optionalText(request.name(), NAME_MAX, "name");
+        if (name == null) {
+            throw ApiException.validation("name은 1~100자여야 합니다.");
+        }
+        Double lat = request.latitude();
+        Double lng = request.longitude();
+        if ((lat == null) != (lng == null)) {
+            throw ApiException.validation("latitude와 longitude는 둘 다 있거나 둘 다 비어 있어야 합니다.");
+        }
+        BigDecimal latValue = null;
+        BigDecimal lngValue = null;
+        if (lat != null) {
+            if (!Double.isFinite(lat) || lat < -90 || lat > 90) {
+                throw ApiException.validation("latitude는 -90~90 범위여야 합니다.");
+            }
+            if (!Double.isFinite(lng) || lng < -180 || lng > 180) {
+                throw ApiException.validation("longitude는 -180~180 범위여야 합니다.");
+            }
+            latValue = BigDecimal.valueOf(lat).setScale(6, RoundingMode.HALF_UP);
+            lngValue = BigDecimal.valueOf(lng).setScale(6, RoundingMode.HALF_UP);
+        }
+        long id = Db.insert(jdbc.sql("""
+                        INSERT INTO place (user_id, name, latitude, longitude, created_at)
+                        VALUES (:u, :name, :lat, :lng, :now)
+                        """)
+                .param("u", user.id())
+                .param("name", name)
+                .param("lat", latValue, Types.DECIMAL)
+                .param("lng", lngValue, Types.DECIMAL)
+                .param("now", Inputs.nowUtc()));
+        return new PlaceDto(id, name,
+                latValue == null ? null : latValue.doubleValue(),
+                lngValue == null ? null : lngValue.doubleValue());
+    }
+
+    /** Throws 404 unless the place exists and belongs to the user. */
+    public PlaceDto requireOwned(long userId, long placeId) {
+        return jdbc.sql("SELECT id, name, latitude, longitude FROM place WHERE id = :id AND user_id = :u")
+                .param("id", placeId)
+                .param("u", userId)
+                .query((rs, n) -> PlaceDto.map(rs, ""))
+                .optional()
+                .orElseThrow(ApiException::notFound);
+    }
+
+    /** Owned places by id; ids of other users are silently absent. */
+    public Map<Long, PlaceDto> findOwned(long userId, Collection<Long> placeIds) {
+        Map<Long, PlaceDto> result = new HashMap<>();
+        if (placeIds.isEmpty()) {
+            return result;
+        }
+        jdbc.sql("SELECT id, name, latitude, longitude FROM place WHERE user_id = :u AND id IN (:ids)")
+                .param("u", userId)
+                .param("ids", placeIds)
+                .query((rs, n) -> PlaceDto.map(rs, ""))
+                .list()
+                .forEach(place -> result.put(place.id(), place));
+        return result;
+    }
+}
