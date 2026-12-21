@@ -44,3 +44,7 @@ Thumbs.db
 /.local/
 /uploads/
 *.log
+
+# Claude Code local
+CLAUDE.local.md
+.claude/settings.local.json

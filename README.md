@@ -78,4 +78,6 @@ PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWOR
 | [구현 및 검증 계획](docs/implementation.md) | 2인 2주 일정, 테스트, 데모, 리스크 |
 | [협업 규칙](docs/contributing.md) | 브랜치, 커밋, PR, 설정 파일 관리 |
 | [Codex 개발 환경](docs/codex-setup.md) | 서브에이전트, 개발 플러그인, 첫 작업 시작 방법 |
+| [Claude Code 개발 환경](docs/claude-setup.md) | CLAUDE.md, 서브에이전트, 스킬, 권한 설정 |
+| [진행 현황](docs/status.md) | 완료한 것, 다음 단계, 알려진 공백 |
 | [프로젝트 평가 기준](docs/evaluation.md) | 완성도·사용성·AI 활용성·발표·팀워크 점수와 검증 증거 |
