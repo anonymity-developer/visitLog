@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WeatherLabel from '../components/WeatherLabel.vue'
+import { useVisitWeather } from '../composables/useVisitWeather'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
@@ -30,6 +32,7 @@ const conflict = ref(false)
 // Bumping the key remounts the form so it starts over from the current visit.
 const formKey = ref(0)
 const places = ref<Place[]>([])
+const weather = useVisitWeather(() => visit.value?.localDate ? [visit.value.id] : [])
 const placesError = ref(false)
 const editButton = ref<HTMLButtonElement | null>(null)
 
@@ -211,6 +214,7 @@ onBeforeUnmount(() => (unmounted = true))
       <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 방문 #{{ visit.id }}</p>
       <h1 :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</h1>
       <p>{{ formatLocalDate(visit.localDate) }} · {{ formatLocalTime(visit.localTime) }}</p>
+      <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" :region="visit.place?.name" full />
     </section>
 
     <NoticeBar :notice="notice" @close="notice = null" />

@@ -7,7 +7,9 @@ import { listVisits } from '../api/visits'
 import DateFilterBar from '../components/DateFilterBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
+import WeatherLabel from '../components/WeatherLabel.vue'
 import { formatLocalDate, formatLocalTime, useDateFilter } from '../composables/useDateFilter'
+import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
 
 const MAX_THUMBS = 4
@@ -16,6 +18,7 @@ const router = useRouter()
 const route = useRoute()
 const filter = useDateFilter()
 const visits = ref<Visit[]>([])
+const weather = useVisitWeather(() => visits.value.map(({ id }) => id))
 const journals = ref<Journal[]>([])
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
@@ -151,6 +154,7 @@ function openDiary() {
             <div class="visit-card-body">
               <span class="visit-time">{{ formatLocalTime(visit.localTime) }}</span>
               <strong class="visit-place" :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</strong>
+              <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
               <span v-if="visit.rating" class="muted small">내 별점 ★ {{ visit.rating }} / 5</span>
               <span v-if="visit.companion" class="muted small">함께: {{ visit.companion }}</span>
               <span v-if="visit.place && visit.place.latitude === null" class="muted small">좌표 없음 · 지도에 표시되지 않아요</span>

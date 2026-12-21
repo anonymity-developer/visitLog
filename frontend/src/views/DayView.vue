@@ -6,13 +6,17 @@ import { deleteJournal, getJournal, MOODS, saveJournal, type Journal, type Mood 
 import { listVisits } from '../api/visits'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
+import WeatherLabel from '../components/WeatherLabel.vue'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
+import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
 
 const props = defineProps<{ localDate: string }>()
 const journal = ref<Journal | null>(null)
 const visits = ref<Visit[]>([])
+const weather = useVisitWeather(() => visits.value.map(({ id }) => id))
+const representative = computed(() => visits.value.find((visit) => weather.value[visit.id]))
 const form = reactive<{ title: string; body: string; mood: Mood | null }>({ title: '', body: '', mood: null })
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const busy = ref<'save' | 'delete' | null>(null)
@@ -114,6 +118,8 @@ onBeforeUnmount(() => controller?.abort())
   <section class="page-head">
     <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 하루 기록</p>
     <h1>{{ formatLocalDate(localDate) }}</h1>
+    <WeatherLabel v-if="state === 'ready' && representative && weather[representative.id]"
+      :weather="weather[representative.id]" :region="representative.place?.name" full />
   </section>
 
   <StateMessage v-if="state === 'loading'" kind="loading" title="하루 기록을 불러오는 중이에요" />
@@ -162,6 +168,7 @@ onBeforeUnmount(() => controller?.abort())
             <div class="visit-card-body">
               <span class="visit-time">{{ formatLocalTime(visit.localTime) }}</span>
               <strong class="visit-place">{{ visit.place?.name ?? '장소 미정' }}</strong>
+              <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
               <span v-if="visit.rating" class="muted small">내 별점 ★ {{ visit.rating }} / 5</span>
             </div>
             <PhotoThumb v-if="visit.photos[0]" :url="visit.photos[0].thumbnailUrl" :alt="visit.photos[0].fileName" size="sm" />

@@ -187,10 +187,11 @@ img {
 .journal-track {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 48.5%);
+  grid-auto-columns: calc(50% - 0.5rem);
   gap: 1rem;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
+  scroll-padding-inline: 4px;
   padding: 4px 4px 0.75rem;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;

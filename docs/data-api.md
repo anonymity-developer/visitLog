@@ -172,3 +172,7 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 - `GET /api/v1/journals?from&to`는 양 끝을 포함한 기간의 내 일기 목록을 날짜 오름차순으로 반환한다. `GET /api/v1/journals/{localDate}`는 해당 날짜의 `{localDate, version, title, body, mood}` 또는 `404`를 반환한다.
 - `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목 100자, 본문 4,000자까지이며, 감정은 `JOYFUL`, `CALM`, `EXCITED`, `NEUTRAL`, `DISAPPOINTED`, `TIRED` 중 하나 또는 `null`이다. 세 항목 중 하나는 입력한다.
 - `DELETE /api/v1/journals/{localDate}?version=N`는 내 일기를 삭제하고 `204`를 반환한다. 저장·삭제 시 버전 충돌은 `409`다. 일기는 방문과 독립적이라 방문을 삭제하거나 다른 날짜로 옮겨도 유지된다.
+
+### 방문 날씨
+
+`GET /api/v1/visits/weather?visitIds=1,2`는 한 번에 최대 50개의 ID를 받는다. 키는 내 방문 ID이며 값은 `{code, lowC, highC, timeZone, provisional}`이다. 캐시에 값이 없는 방문과 다른 사용자 ID는 응답에 나타나지 않는다. 저장한 장소 좌표를 소수점 둘째 자리로 반올림하고 현지 방문 날짜와 짝지어 캐시 키로 쓴다. 날짜와 위치가 바뀌면 새 기준으로 조회하므로 늦게 도착한 이전 응답이 현재 기록에 붙지 않는다. 워커 오류는 방문 저장과 독립적으로 재시도한다.

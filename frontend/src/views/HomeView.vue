@@ -5,8 +5,10 @@ import { apiRequest } from '../api/client'
 import { getUploadBatch } from '../api/uploads'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
+import WeatherLabel from '../components/WeatherLabel.vue'
 import { formatLocalDate } from '../composables/useDateFilter'
 import { useRecentBatches } from '../composables/useRecentBatches'
+import { useVisitWeather } from '../composables/useVisitWeather'
 import type { UploadBatch } from '../types/api'
 
 interface RecentVisit {
@@ -19,6 +21,7 @@ interface RecentVisit {
 }
 
 const visits = ref<RecentVisit[]>([])
+const weather = useVisitWeather(() => visits.value.map(({ id }) => id))
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const pending = ref<UploadBatch>()
 const track = ref<HTMLElement>()
@@ -139,6 +142,7 @@ onBeforeUnmount(() => {
         <div class="journal-caption">
           <time :datetime="visit.localDate">{{ formatLocalDate(visit.localDate) }} <template v-if="visit.localTime">· {{ visit.localTime }}</template></time>
           <h3>{{ visit.placeName ?? '장소 미상' }}</h3>
+          <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
           <p v-if="visit.note">{{ visit.note }}</p>
           <span class="journal-card-link" aria-hidden="true">↗</span>
         </div>
