@@ -5,7 +5,9 @@ import { errorMessage, isApiError } from '../api/client'
 import { getUploadBatch, uploadPhotos } from '../api/uploads'
 import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
+import { ANALYSIS_POLL_MS, analysisStatusLabel, isAnalysisActive } from '../composables/analysisStatus'
 import { newIdempotencyKey } from '../composables/idempotency'
+import { useCurrentUser } from '../composables/useCurrentUser'
 import { useRecentBatches } from '../composables/useRecentBatches'
 import type { RejectedFile, UploadBatch } from '../types/api'
 import type { Notice, UploadOutcome } from '../types/ui'
@@ -24,9 +26,17 @@ const progress = ref(0)
 const outcome = ref<UploadOutcome | null>(null)
 const notice = ref<Notice | null>(null)
 let abortController: AbortController | null = null
+let pollingTimer: number | undefined
+const requests = new AbortController()
+const loadingBatches = new Set<number>()
+const { userId } = useCurrentUser()
 
 const { batches: recentBatches, remember, forget } = useRecentBatches()
 const batchInfo = ref<Record<number, UploadBatch | 'missing' | 'error'>>({})
+const outcomeBatch = computed(() => {
+  const id = outcome.value?.batchId
+  return id == null ? undefined : batchInfo.value[id]
+})
 
 const totalBytes = computed(() => files.value.reduce((sum, file) => sum + file.size, 0))
 
@@ -91,6 +101,7 @@ async function upload() {
   notice.value = null
   outcome.value = null
   abortController = new AbortController()
+  const uploadUserId = userId.value
 
   try {
     const { status, data } = await uploadPhotos(files.value, {
@@ -98,6 +109,7 @@ async function upload() {
       onProgress: (ratio) => (progress.value = ratio),
       signal: abortController.signal,
     })
+    if (requests.signal.aborted || userId.value !== uploadUserId) return
     outcome.value = { batchId: data.batchId, replayed: status === 200, accepted: data.accepted, rejected: data.rejected }
     remember({ batchId: data.batchId, acceptedCount: data.accepted.length, rejectedCount: data.rejected.length })
     void loadBatchInfo(data.batchId)
@@ -124,11 +136,30 @@ function cancelUpload() {
 }
 
 async function loadBatchInfo(batchId: number) {
+  if (loadingBatches.has(batchId)) return
+  loadingBatches.add(batchId)
   try {
-    batchInfo.value = { ...batchInfo.value, [batchId]: await getUploadBatch(batchId) }
+    batchInfo.value[batchId] = await getUploadBatch(batchId, requests.signal)
   } catch (error) {
-    batchInfo.value = { ...batchInfo.value, [batchId]: isApiError(error, 'NOT_FOUND') ? 'missing' : 'error' }
+    if (requests.signal.aborted) return
+    if (isApiError(error, 'NOT_FOUND')) batchInfo.value[batchId] = 'missing'
+    else if (typeof batchInfo.value[batchId] !== 'object') batchInfo.value[batchId] = 'error'
+  } finally {
+    loadingBatches.delete(batchId)
   }
+}
+
+function recentStatus(batchId: number, acceptedCount: number, rejectedCount: number): string {
+  const info = batchInfo.value[batchId]
+  if (info === 'missing') return '찾을 수 없는 업로드예요.'
+  if (info === 'error') return '상태를 불러오지 못했어요.'
+  if (!info) return `접수 ${acceptedCount}장 · 거부 ${rejectedCount}개`
+  if (info.photoCount === 0) return '방문을 삭제해서 남은 사진이 없어요.'
+  if (isAnalysisActive(info.status)) {
+    return `${analysisStatusLabel[info.status]} · ${info.processedPhotoCount} / ${info.photoCount}장 처리`
+  }
+  if (info.status === 'FAILED') return analysisStatusLabel[info.status]
+  return `사진 ${info.photoCount}장 · 초안 ${info.draftCount}개 중 미확정 ${info.openDraftCount}개`
 }
 
 function formatUploadedAt(iso: string): string {
@@ -140,9 +171,21 @@ function formatUploadedAt(iso: string): string {
 
 onMounted(() => {
   for (const item of recentBatches.value) void loadBatchInfo(item.batchId)
+  pollingTimer = window.setInterval(() => {
+    const ids = new Set(recentBatches.value.map((item) => item.batchId))
+    if (outcome.value?.batchId != null) ids.add(outcome.value.batchId)
+    for (const id of ids) {
+      const info = batchInfo.value[id]
+      if (info === 'error' || (typeof info === 'object' && isAnalysisActive(info.status))) void loadBatchInfo(id)
+    }
+  }, ANALYSIS_POLL_MS)
 })
 
-onBeforeUnmount(() => abortController?.abort())
+onBeforeUnmount(() => {
+  window.clearInterval(pollingTimer)
+  requests.abort()
+  abortController?.abort()
+})
 </script>
 
 <template>
@@ -224,9 +267,16 @@ onBeforeUnmount(() => abortController?.abort())
       </li>
     </ul>
 
-    <div v-if="outcome.batchId !== null" class="actions">
-      <RouterLink :to="`/uploads/${outcome.batchId}`" class="button button-primary">초안 편집하러 가기</RouterLink>
-    </div>
+    <template v-if="outcome.batchId !== null">
+      <p class="muted" role="status">
+        {{ recentStatus(outcome.batchId, outcome.accepted.length, outcome.rejected.length) }}
+      </p>
+      <div class="actions">
+        <RouterLink :to="`/uploads/${outcome.batchId}`" class="button button-primary">
+          {{ typeof outcomeBatch === 'object' && outcomeBatch.editable ? '초안 보기' : '분석 상태 보기' }}
+        </RouterLink>
+      </div>
+    </template>
   </section>
 
   <section class="panel" aria-labelledby="recent-title">
@@ -237,19 +287,7 @@ onBeforeUnmount(() => abortController?.abort())
         <div>
           <RouterLink :to="`/uploads/${item.batchId}`" class="recent-link">업로드 #{{ item.batchId }}</RouterLink>
           <span class="muted"> · {{ formatUploadedAt(item.uploadedAt) }}</span>
-          <div class="muted small">
-            <template v-if="batchInfo[item.batchId] === 'missing'">찾을 수 없는 업로드예요.</template>
-            <template v-else-if="batchInfo[item.batchId] === 'error'">상태를 불러오지 못했어요.</template>
-            <template v-else-if="(batchInfo[item.batchId] as UploadBatch | undefined)?.photoCount === 0">
-              방문을 삭제해서 남은 사진이 없어요.
-            </template>
-            <template v-else-if="batchInfo[item.batchId]">
-              사진 {{ (batchInfo[item.batchId] as UploadBatch).photoCount }}장 · 초안
-              {{ (batchInfo[item.batchId] as UploadBatch).draftCount }}개 중 미확정
-              {{ (batchInfo[item.batchId] as UploadBatch).openDraftCount }}개
-            </template>
-            <template v-else>접수 {{ item.acceptedCount }}장 · 거부 {{ item.rejectedCount }}개</template>
-          </div>
+          <div class="muted small">{{ recentStatus(item.batchId, item.acceptedCount, item.rejectedCount) }}</div>
         </div>
         <button type="button" class="button button-small" @click="forget(item.batchId)">목록에서 빼기</button>
       </li>

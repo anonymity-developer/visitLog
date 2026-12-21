@@ -40,11 +40,11 @@ Java 21과 Node.js 24가 설치된 환경에서 MySQL만 Compose로 실행할 �
 docker compose up -d --wait mysql
 ```
 
-백엔드 터미널에서는 `.env`에 적은 MySQL 비밀번호를 지정합니다.
+백엔드 터미널에서는 `.env`에 적은 MySQL 비밀번호를 지정합니다. 호스트 실행에서는 같은 프로세스에서 분석 워커도 실행할 수 있습니다.
 
 ```bash
 cd backend
-SPRING_DATASOURCE_PASSWORD=visitlog_local_dev ./mvnw spring-boot:run
+SPRING_DATASOURCE_PASSWORD=visitlog_local_dev VISITLOG_ANALYSIS_WORKER_ENABLED=true ./mvnw spring-boot:run
 ```
 
 프런트엔드는 별도 터미널에서 실행합니다.
@@ -55,11 +55,11 @@ npm ci
 npm run dev
 ```
 
-PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWORD = 'visitlog_local_dev'` 설정 후 `.\mvnw.cmd spring-boot:run`을 사용합니다. 호스트의 DB 포트를 변경했다면 `SPRING_DATASOURCE_URL`에도 같은 포트를 지정합니다.
+PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWORD = 'visitlog_local_dev'` 및 `$env:VISITLOG_ANALYSIS_WORKER_ENABLED = 'true'` 설정 후 `.\mvnw.cmd spring-boot:run`을 사용합니다. 호스트의 DB 포트를 변경했다면 `SPRING_DATASOURCE_URL`에도 같은 포트를 지정합니다.
 
 DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본으로 켜집니다. 호스트에서 켜려면 `VISITLOG_STORAGE_CLEANUP_ENABLED=true`를 지정하되, 저장소 폴더를 다른 DB와 함께 쓰지 않을 때만 사용합니다.
 
-사진을 묶는 기준은 기본 45분, 120m입니다. `VISITLOG_GROUPING_MAX_GAP`(예: `PT30M`)과 `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾸며, 이후 업로드부터 적용됩니다.
+사진을 묶는 기준은 기본 45분, 120m입니다. `VISITLOG_GROUPING_MAX_GAP`(예: `PT30M`)과 `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾸며, 이후 실행하는 분석부터 적용됩니다. Compose에서는 API와 분석 워커가 별도 컨테이너에서 같은 DB와 사진 볼륨을 사용합니다.
 
 ### 검증
 
@@ -69,6 +69,7 @@ DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본
 | 방문 묶음 precision·recall·F1 측정 | `cd backend && ./mvnw test -Dtest=GroupingEvaluationTest`. Docker 불필요 |
 | Vue 타입 검사·빌드 | `cd frontend && npm ci && npm run build` |
 | Compose 구성 확인 | `docker compose config --quiet` |
+| 분석 워커 중단·복구 검사 | 저장소 루트에서 `python scripts/verify_analysis_recovery.py` 실행. 별도 Compose 프로젝트와 합성 PNG 사용 |
 | 기동 및 연결 검사 | 저장소 루트에서 `bash scripts/smoke.sh` 실행. Docker, curl, Python 3 필요 |
 
 PR과 `main` 푸시마다 GitHub Actions가 백엔드 `verify`와 프런트 `build`를 실행합니다.

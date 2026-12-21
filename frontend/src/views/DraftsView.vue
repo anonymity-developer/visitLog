@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeRouteUpdate, RouterLink } from 'vue-router'
 import { errorMessage, isApiError, isConflict } from '../api/client'
 import { confirmDraft, deleteDraft, updateDraft } from '../api/drafts'
 import { listPlaces } from '../api/places'
-import { createDraft, getUploadBatch, listDrafts, movePhotos } from '../api/uploads'
+import { createDraft, getUploadBatch, listDrafts, movePhotos, startAnalysis } from '../api/uploads'
 import DraftCard from '../components/DraftCard.vue'
 import NoticeBar from '../components/NoticeBar.vue'
 import StateMessage from '../components/StateMessage.vue'
+import { ANALYSIS_POLL_MS, analysisStatusLabel, isAnalysisActive } from '../composables/analysisStatus'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import type { Draft, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
@@ -23,6 +24,11 @@ const drafts = ref<Draft[]>([])
 const places = ref<Place[]>([])
 const placesError = ref(false)
 const notice = ref<Notice | null>(null)
+const analysisError = ref('')
+const analysisStarting = ref(false)
+const requests = new AbortController()
+let pollingTimer: number | undefined
+const readingBatch = ref(false)
 
 const selected = ref<Set<number>>(new Set())
 const busyIds = ref<Set<number>>(new Set())
@@ -36,6 +42,7 @@ const openDrafts = computed(() => drafts.value.filter((draft) => draft.status ==
 // Deleting a visit removes its draft and photos, so a batch can end up with nothing left.
 const hasPhotos = computed(() => drafts.value.some((draft) => draft.photos.length > 0))
 const confirmedCount = computed(() => drafts.value.length - openDrafts.value.length)
+const analysisActive = computed(() => batch.value !== null && isAnalysisActive(batch.value.status))
 
 function setOf(ids: Iterable<number>): Set<number> {
   return new Set(ids)
@@ -51,11 +58,12 @@ function withId(set: Set<number>, id: number, on: boolean): Set<number> {
 async function loadAll() {
   state.value = drafts.value.length ? state.value : 'loading'
   try {
-    const [batchResult, draftResult] = await Promise.all([getUploadBatch(props.batchId), listDrafts(props.batchId)])
+    const batchResult = await getUploadBatch(props.batchId, requests.signal)
+    drafts.value = batchResult.editable ? await listDrafts(props.batchId, requests.signal) : []
     batch.value = batchResult
-    drafts.value = draftResult
     state.value = 'ready'
   } catch (error) {
+    if (requests.signal.aborted) return
     if (isApiError(error, 'NOT_FOUND')) state.value = 'not-found'
     else {
       loadError.value = errorMessage(error)
@@ -75,15 +83,15 @@ async function loadPlaces() {
 
 async function reloadDrafts() {
   try {
-    const [batchResult, draftResult] = await Promise.all([getUploadBatch(props.batchId), listDrafts(props.batchId)])
-    batch.value = batchResult
-    drafts.value = draftResult
+    drafts.value = await listDrafts(props.batchId, requests.signal)
+    void refreshBatch()
     const photoIdsInOpen = new Set(openDrafts.value.flatMap((draft) => draft.photos.map((photo) => photo.id)))
     selected.value = setOf([...selected.value].filter((id) => photoIdsInOpen.has(id)))
     // A draft can disappear with its deleted visit; its edits must not keep the leave warning on.
     const openIds = new Set(openDrafts.value.map((draft) => draft.id))
     dirtyIds.value = setOf([...dirtyIds.value].filter((id) => openIds.has(id)))
   } catch (error) {
+    if (requests.signal.aborted) return
     if (isApiError(error, 'NOT_FOUND')) state.value = 'not-found'
     else notice.value = { kind: 'error', text: `최신 내용을 불러오지 못했어요. ${errorMessage(error)}` }
   }
@@ -176,11 +184,45 @@ async function splitIntoNewDraft() {
   if (created) await moveTo(created)
 }
 
+async function applyBatch(next: UploadBatch) {
+  if (next.editable && !batch.value?.editable) {
+    drafts.value = await listDrafts(props.batchId, requests.signal)
+  }
+  batch.value = next
+}
+
 async function refreshBatch() {
+  if (readingBatch.value || analysisStarting.value) return
+  readingBatch.value = true
   try {
-    batch.value = await getUploadBatch(props.batchId)
-  } catch {
-    // Summary only; drafts are already up to date.
+    const next = await getUploadBatch(props.batchId, requests.signal)
+    if (batch.value && next.revision < batch.value.revision) return
+    await applyBatch(next)
+    analysisError.value = ''
+  } catch (error) {
+    if (requests.signal.aborted) return
+    if (isApiError(error, 'NOT_FOUND')) state.value = 'not-found'
+    else analysisError.value = errorMessage(error)
+  } finally {
+    readingBatch.value = false
+  }
+}
+
+async function requestAnalysis() {
+  if (analysisStarting.value || readingBatch.value || analysisActive.value) return
+  analysisStarting.value = true
+  analysisError.value = ''
+  try {
+    await applyBatch(await startAnalysis(props.batchId, requests.signal))
+  } catch (error) {
+    if (requests.signal.aborted) return
+    if (isApiError(error, 'NOT_FOUND')) state.value = 'not-found'
+    else if (isApiError(error) && error.status === 409) {
+      analysisStarting.value = false
+      await refreshBatch()
+    } else analysisError.value = errorMessage(error)
+  } finally {
+    analysisStarting.value = false
   }
 }
 
@@ -241,11 +283,21 @@ function onDirtyChange(draftId: number, dirty: boolean) {
   dirtyIds.value = withId(dirtyIds.value, draftId, dirty)
 }
 
-useLeaveGuard(() => dirtyIds.value.size > 0, '저장하지 않은 초안 변경이 있어요. 이 화면을 떠날까요?')
+const leaveMessage = '저장하지 않은 초안 변경이 있어요. 이 화면을 떠날까요?'
+useLeaveGuard(() => dirtyIds.value.size > 0, leaveMessage)
+onBeforeRouteUpdate((to, from) => to.path === from.path || dirtyIds.value.size === 0 || window.confirm(leaveMessage))
 
 onMounted(() => {
   void loadAll()
   void loadPlaces()
+  pollingTimer = window.setInterval(() => {
+    if (state.value === 'ready' && analysisActive.value) void refreshBatch()
+  }, ANALYSIS_POLL_MS)
+})
+
+onBeforeUnmount(() => {
+  window.clearInterval(pollingTimer)
+  requests.abort()
 })
 </script>
 
@@ -253,8 +305,8 @@ onMounted(() => {
   <section class="page-head">
     <p class="crumb"><RouterLink to="/">사진 올리기</RouterLink> / 업로드 #{{ batchId }}</p>
     <h1>방문 초안</h1>
-    <p v-if="batch">
-      사진 {{ batch.photoCount }}장 · 초안 {{ batch.draftCount }}개 (확정 {{ confirmedCount }}, 편집 중 {{ batch.openDraftCount }})
+    <p v-if="batch?.editable">
+      사진 {{ batch.photoCount }}장 · 초안 {{ drafts.length }}개 (확정 {{ confirmedCount }}, 편집 중 {{ openDrafts.length }})
     </p>
     <p v-if="hasPhotos" class="muted">
       묶음이 맞지 않으면 사진을 골라 다른 초안으로 옮기거나 새 초안으로 나누세요. 날짜나 장소를 몰라도 확정할 수 있어요.
@@ -273,6 +325,42 @@ onMounted(() => {
   <StateMessage v-else-if="state === 'error'" kind="error" title="초안을 불러오지 못했어요" :description="loadError" @retry="loadAll" />
 
   <template v-else>
+    <section v-if="batch && (batch.photoCount > 0 || !batch.editable)" class="panel" aria-labelledby="analysis-title">
+      <h2 id="analysis-title" class="panel-title">사진 분석</h2>
+      <div role="status">
+        <strong>{{ analysisStatusLabel[batch.status] }}</strong>
+        <p v-if="analysisActive">
+          {{ batch.processedPhotoCount }} / {{ batch.photoCount }}장 처리
+          <template v-if="batch.attempts > 1"> · {{ batch.attempts }}번째 시도</template>
+        </p>
+        <p v-else-if="batch.status === 'FAILED'">분석을 마치지 못했어요. 다시 시도해 주세요.</p>
+        <p v-else-if="batch.proposedDraftCount > 0">재분석에서 사진 묶음 {{ batch.proposedDraftCount }}개를 제안했어요.</p>
+      </div>
+      <progress
+        v-if="analysisActive && batch.photoCount > 0"
+        class="analysis-progress"
+        :value="batch.processedPhotoCount"
+        :max="batch.photoCount"
+        aria-label="분석한 사진"
+      />
+      <p v-if="!batch.editable && analysisActive" class="muted">첫 분석이 끝나면 초안을 편집할 수 있어요.</p>
+      <div v-if="!analysisActive || analysisError" class="actions">
+        <button
+          v-if="!analysisActive && batch.photoCount > 0"
+          type="button"
+          class="button"
+          :disabled="analysisStarting || readingBatch"
+          @click="requestAnalysis"
+        >
+          {{ analysisStarting ? '요청 중…' : batch.status === 'FAILED' ? '분석 다시 시도' : '재분석' }}
+        </button>
+        <button v-if="analysisError" type="button" class="link-button" @click="refreshBatch">상태 다시 확인</button>
+      </div>
+      <p v-if="analysisError" class="small text-error" role="alert">{{ analysisError }}</p>
+    </section>
+  </template>
+
+  <template v-if="state === 'ready' && batch?.editable">
     <NoticeBar :notice="notice" @close="notice = null" />
     <p v-if="placesError" class="small text-error">
       장소 목록을 불러오지 못했어요.

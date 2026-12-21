@@ -24,7 +24,7 @@ services:
 
   backend:
     build: ./backend
-    environment:
+    environment: &backend-environment
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/visitlog
       SPRING_DATASOURCE_USERNAME: visitlog
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Copy .env.example to .env}
@@ -45,6 +45,23 @@ services:
       timeout: 5s
       retries: 15
       start_period: 15s
+
+  worker:
+    image: ${COMPOSE_PROJECT_NAME:-visitlog}-backend
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      <<: *backend-environment
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+      VISITLOG_STORAGE_CLEANUP_ENABLED: "false"
+      VISITLOG_ANALYSIS_WORKER_ENABLED: "true"
+      VISITLOG_ANALYSIS_LEASE: ${VISITLOG_ANALYSIS_LEASE:-PT60S}
+      VISITLOG_ANALYSIS_CLAIM_DELAY: ${VISITLOG_ANALYSIS_CLAIM_DELAY:-PT0S}
+    volumes:
+      - photo-data:/data/photos
+    depends_on:
+      backend:
+        condition: service_healthy
 
   frontend:
     build: ./frontend

@@ -28,8 +28,8 @@ function onUserChange(event: Event) {
     </header>
 
     <main class="main">
-      <!-- Keyed by user so every screen reloads its data when the demo user changes. -->
-      <RouterView :key="userId" />
+      <!-- Changing the user or record ends the previous screen and its data requests. -->
+      <RouterView :key="`${userId}:${$route.path}`" />
     </main>
 
     <footer class="footer">

@@ -21,6 +21,11 @@ visitlog:
   grouping:
     max-gap: ${VISITLOG_GROUPING_MAX_GAP:PT45M}
     max-radius-meters: ${VISITLOG_GROUPING_MAX_RADIUS_METERS:120}
+  analysis:
+    worker:
+      enabled: ${VISITLOG_ANALYSIS_WORKER_ENABLED:false}
+    lease: ${VISITLOG_ANALYSIS_LEASE:PT60S}
+    claim-delay: ${VISITLOG_ANALYSIS_CLAIM_DELAY:PT0S}
   storage:
     dir: ${VISITLOG_STORAGE_DIR:./.data/photos}
     # Removes files no photo row refers to. Off by default: running against another database with the

@@ -36,6 +36,11 @@ public class UploadController {
         return ResponseEntity.status(result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(result.response());
     }
 
+    @PostMapping("/{batchId}/analysis")
+    public ResponseEntity<BatchDto> requestAnalysis(CurrentUser user, @PathVariable("batchId") long batchId) {
+        return ResponseEntity.accepted().body(uploads.requestAnalysis(user, batchId));
+    }
+
     @GetMapping("/{batchId}")
     public BatchDto get(CurrentUser user, @PathVariable("batchId") long batchId) {
         return uploads.getBatch(user, batchId);

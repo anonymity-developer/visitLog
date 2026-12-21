@@ -180,6 +180,11 @@ public class VisitService {
             if (visit.version() != version) {
                 throw ApiException.versionConflict();
             }
+            long batchId = jdbc.sql("SELECT batch_id FROM visit_draft WHERE id = :d AND user_id = :u")
+                    .param("d", visit.sourceDraftId()).param("u", user.id()).query(Long.class).single();
+            // Hold the same batch lock as analysis publication before removing any photo data.
+            jdbc.sql("SELECT id FROM upload_batch WHERE id = :b AND user_id = :u FOR UPDATE")
+                    .param("b", batchId).param("u", user.id()).query(Long.class).single();
             record StoredPhoto(long id, String storageKey, String thumbnailKey) {
             }
             List<StoredPhoto> stored = jdbc.sql("""
@@ -203,6 +208,10 @@ public class VisitService {
                         .param("ids", stored.stream().map(StoredPhoto::id).toList())
                         .param("u", user.id())
                         .update();
+                jdbc.sql("""
+                        UPDATE analysis_job SET proposal = NULL, proposed_drafts = 0
+                        WHERE batch_id = :b AND proposal IS NOT NULL
+                        """).param("b", batchId).update();
             }
             return stored.stream().flatMap(p -> Stream.of(p.storageKey(), p.thumbnailKey())).toList();
         });

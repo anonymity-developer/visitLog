@@ -106,9 +106,16 @@ export interface UploadResponse {
   draftIds: number[]
 }
 
+export type AnalysisStatus = 'QUEUED' | 'RUNNING' | 'RETRY_WAIT' | 'READY' | 'FAILED'
+
 export interface UploadBatch {
   batchId: number
-  status: 'READY'
+  status: AnalysisStatus
+  revision: number
+  attempts: number
+  processedPhotoCount: number
+  editable: boolean
+  proposedDraftCount: number
   photoCount: number
   draftCount: number
   openDraftCount: number

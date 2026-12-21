@@ -75,8 +75,9 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 
 | 메서드·경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 받은 사진은 아래 자동 묶음 계약에 따라 초안 1개 이상으로 나눈다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
-| `GET /api/v1/uploads/{batchId}` | | `{batchId, status: "READY", photoCount, draftCount, openDraftCount, createdAt}` |
+| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 신규 응답의 `draftIds`는 빈 배열이다. 분석 전 사진은 `takenAt`, `takenOffset`이 null이고 `hasGps`는 false다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
+| `GET /api/v1/uploads/{batchId}` | | `{batchId, status, photoCount, draftCount, openDraftCount, createdAt, revision, attempts, processedPhotoCount, editable, proposedDraftCount}` |
+| `POST /api/v1/uploads/{batchId}/analysis` | 본문 없음 | `202` 배치 상태. 실패 후 다시 시도하거나 완료한 배치를 재분석한다. 활성 작업이 있으면 `409 ANALYSIS_ACTIVE` |
 | `GET /api/v1/uploads/{batchId}/drafts` | | `Draft[]` id 오름차순 |
 | `POST /api/v1/uploads/{batchId}/drafts` | `{}` | `201 Draft` 빈 초안 |
 | `POST /api/v1/uploads/{batchId}/drafts/move` | `{photoIds: [..], targetDraftId, targetVersion}` | `200 Draft[]`(배치의 전체 초안). 사진은 같은 배치의 OPEN 초안에서만 이동. 원본·대상 초안의 version을 1 올림. 대상 version 불일치 `409 VERSION_CONFLICT` |
@@ -104,7 +105,7 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 
 ### 자동 묶음 계약
 
-스키마는 `V4__photo_metadata_grouping.sql`이다. `photo`에 촬영 시각·오프셋·좌표를, `visit_draft`에 묶음 종류와 당시 기준을 추가한다. 기존 초안은 `MANUAL`이고 기존 사진은 다시 분석하지 않는다. 업로드 요청 안에서 동기로 처리하므로 배치 상태는 계속 `READY`다.
+스키마는 `V4__photo_metadata_grouping.sql`이다. `photo`에 촬영 시각·오프셋·좌표를, `visit_draft`에 묶음 종류와 당시 기준을 추가한다. 기존 초안은 `MANUAL`이고 기존 사진은 다시 분석하지 않는다. 접수 후 별도의 분석 워커가 처리한다.
 
 **EXIF.** JPEG만 읽는다. 값이 없거나 잘못되면 누락으로 처리하고 업로드는 거부하지 않는다.
 
@@ -116,7 +117,7 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 
 - 시각이 있는 사진 전체에 오프셋이 있으면 실제 시점순, 하나라도 없으면 현지 시각순으로 정렬한다.
 - 직전 사진과 45분 이하, 120m 이하이고, 묶음의 평균 좌표에서 모든 사진까지 120m 이하이면 같은 묶음이다(경계 포함).
-- 기준은 `visitlog.grouping.max-gap`(분 단위), `visitlog.grouping.max-radius-meters`이며 환경 변수 `VISITLOG_GROUPING_MAX_GAP`, `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾼다. 새 업로드에만 적용한다.
+- 기준은 `visitlog.grouping.max-gap`(분 단위), `visitlog.grouping.max-radius-meters`이며 환경 변수 `VISITLOG_GROUPING_MAX_GAP`, `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾼다. 이후 실행하는 분석부터 적용한다.
 
 | 초안 | 담는 사진 | 제안 값 |
 | --- | --- | --- |
@@ -128,6 +129,16 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 `draftIds`와 초안 목록은 `AUTO`(시간순), `NO_GPS`(날짜순), `NO_TIME` 순서다.
 
 **근거.** `gapLimitMinutes`와 `radiusLimitMeters`는 묶을 당시의 기준이다. 나머지 수치는 현재 초안에 있는 사진으로, 묶을 때와 같은 시각 비교 방식을 써서 계산하고 올림한다. `longestGapMinutes`와 `radiusMeters`는 `AUTO`에만 있다. 사진이 들어오거나 나가면 `edited`가 true가 된다. 이때 제안된 날짜와 시각은 바꾸지 않는다. 같은 멱등 키의 재전송은 다시 묶지 않으므로 사용자가 고친 값이 유지된다.
+
+### 비동기 분석 계약
+
+스키마는 `V5__async_analysis.sql`이다. 배치에는 현재 revision을 기록하고, `analysis_job`은 배치와 revision의 조합을 유일하게 유지한다. 임대 시각과 실행 토큰은 서버 내부에서 관리한다.
+
+- 최초 업로드는 배치, 수락한 사진, revision 1 작업을 한 트랜잭션에서 기록한다. 워커는 사진 원본에서 EXIF 촬영 정보를 읽고 기존 시간·거리 규칙으로 묶는다. 요청은 파일 검증과 썸네일 생성에 필요한 회전값을 처리한다.
+- 작업 상태는 `QUEUED`, `RUNNING`, `RETRY_WAIT`, `READY`, `FAILED`다. `attempts`는 현재 revision에서 선점한 횟수이고, `processedPhotoCount`는 해당 실행에서 분석을 끝낸 사진 수다. 재선점 시 분석 진행량이 초기화된다. 배치 상태와 재분석은 소유자에게만 공개한다.
+- 워커는 60초 임대를 기본으로 사용한다. 임대가 만료되면 다른 실행이 다시 선점할 수 있다. 한 revision당 실행은 최대 3회이며, 일시 오류 후 기본 대기는 5초와 15초다. 현재 실행 토큰과 유효한 임대 조건을 만족해야 진행과 완료를 기록할 수 있다.
+- `editable`은 최초 분석 결과가 게시된 뒤 true가 된다. 최초 게시 전 빈 초안 생성은 `409 ANALYSIS_PENDING`를 반환한다. 최초 게시와 작업 완료는 한 트랜잭션이다. V5 이전 배치는 `READY`, revision 0, `editable: true`다.
+- 수동 재시도와 재분석은 다음 revision을 만든다. 최초 게시 이후 개별 revision의 제안은 별도로 저장되며 `proposedDraftCount`로 확인할 수 있다. 이후 revision은 기존 초안·확정 방문과 사진 연결을 수정하지 않는다. 사용자는 재분석 중에도 기존 초안을 편집할 수 있다. 방문 삭제로 배치의 사진이 제거되면 기존 재분석 제안을 지우고, 삭제 전 사진을 읽은 작업의 제안은 게시하지 않는다.
 
 ### 업로드 검증
 

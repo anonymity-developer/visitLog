@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -109,7 +110,13 @@ public class DraftService {
     // ---------------------------------------------------------------- create / delete
 
     public DraftDto createDraft(CurrentUser user, long batchId) {
-        requireBatch(user.id(), batchId);
+        String batchStatus = jdbc.sql("SELECT status FROM upload_batch WHERE id = :id AND user_id = :u")
+                .param("id", batchId).param("u", user.id()).query(String.class).optional()
+                .orElseThrow(ApiException::notFound);
+        if (!batchStatus.equals("READY")) {
+            throw new ApiException(HttpStatus.CONFLICT, "ANALYSIS_PENDING",
+                    "첫 분석이 끝난 후 초안을 편집할 수 있습니다.", null);
+        }
         LocalDateTime now = Inputs.nowUtc();
         long id = Db.insert(jdbc.sql("""
                         INSERT INTO visit_draft (user_id, batch_id, version, status, created_at, updated_at)

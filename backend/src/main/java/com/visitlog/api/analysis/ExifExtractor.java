@@ -37,18 +37,25 @@ public class ExifExtractor {
     private static final int MAX_YEAR = 2100;
 
     public PhotoMetadata extract(byte[] jpeg) {
-        Metadata metadata;
-        try {
-            metadata = JpegMetadataReader.readMetadata(new ByteArrayInputStream(jpeg), List.of(new ExifReader()));
-        } catch (JpegProcessingException | IOException | RuntimeException e) {
-            return PhotoMetadata.NONE;
-        }
+        Metadata metadata = readMetadata(jpeg);
         LocalDateTime takenAt = takenAt(metadata);
         GeoLocation location = location(metadata);
         return new PhotoMetadata(takenAt, takenAt == null ? null : offset(metadata),
                 location == null ? null : round(location.getLatitude()),
                 location == null ? null : round(location.getLongitude()),
                 orientation(metadata));
+    }
+
+    public int readOrientation(byte[] jpeg) {
+        return orientation(readMetadata(jpeg));
+    }
+
+    private static Metadata readMetadata(byte[] jpeg) {
+        try {
+            return JpegMetadataReader.readMetadata(new ByteArrayInputStream(jpeg), List.of(new ExifReader()));
+        } catch (JpegProcessingException | IOException | RuntimeException e) {
+            return new Metadata();
+        }
     }
 
     private static LocalDateTime takenAt(Metadata metadata) {
