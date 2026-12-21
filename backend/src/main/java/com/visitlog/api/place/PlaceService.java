@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -28,13 +29,29 @@ public class PlaceService {
     }
 
     public List<PlaceDto> list(CurrentUser user) {
-        return jdbc.sql("SELECT id, name, latitude, longitude FROM place WHERE user_id = :u ORDER BY name, id")
+        return jdbc.sql("SELECT id, name, latitude, longitude, provider, provider_place_id FROM place WHERE user_id = :u ORDER BY name, id")
                 .param("u", user.id())
-                .query((rs, n) -> PlaceDto.map(rs, ""))
+                .query((rs, n) -> PlaceDto.mapLinked(rs))
                 .list();
     }
 
     public PlaceDto create(CurrentUser user, CreatePlaceRequest request) {
+        return insert(user, request, null);
+    }
+
+    PlaceDto createLinked(CurrentUser user, CreatePlaceRequest request, String providerPlaceId) {
+        try {
+            return insert(user, request, providerPlaceId);
+        } catch (DuplicateKeyException race) {
+            return jdbc.sql("""
+                    SELECT id, name, latitude, longitude, provider, provider_place_id FROM place
+                    WHERE user_id = :u AND provider = 'KAKAO' AND provider_place_id = :providerId
+                    """).param("u", user.id()).param("providerId", providerPlaceId)
+                    .query((rs, n) -> PlaceDto.mapLinked(rs)).optional().orElseThrow(() -> race);
+        }
+    }
+
+    private PlaceDto insert(CurrentUser user, CreatePlaceRequest request, String providerPlaceId) {
         if (request == null) {
             throw ApiException.validation("요청 본문이 필요합니다.");
         }
@@ -60,25 +77,27 @@ public class PlaceService {
             lngValue = BigDecimal.valueOf(lng).setScale(6, RoundingMode.HALF_UP);
         }
         long id = Db.insert(jdbc.sql("""
-                        INSERT INTO place (user_id, name, latitude, longitude, created_at)
-                        VALUES (:u, :name, :lat, :lng, :now)
+                        INSERT INTO place (user_id, name, latitude, longitude, provider, provider_place_id, created_at)
+                        VALUES (:u, :name, :lat, :lng, :provider, :providerId, :now)
                         """)
                 .param("u", user.id())
                 .param("name", name)
                 .param("lat", latValue, Types.DECIMAL)
                 .param("lng", lngValue, Types.DECIMAL)
+                .param("provider", providerPlaceId == null ? null : "KAKAO", Types.VARCHAR)
+                .param("providerId", providerPlaceId, Types.VARCHAR)
                 .param("now", Inputs.nowUtc()));
         return new PlaceDto(id, name,
                 latValue == null ? null : latValue.doubleValue(),
-                lngValue == null ? null : lngValue.doubleValue());
+                lngValue == null ? null : lngValue.doubleValue(), KakaoPlaceClient.providerUrl(providerPlaceId));
     }
 
     /** Throws 404 unless the place exists and belongs to the user. */
     public PlaceDto requireOwned(long userId, long placeId) {
-        return jdbc.sql("SELECT id, name, latitude, longitude FROM place WHERE id = :id AND user_id = :u")
+        return jdbc.sql("SELECT id, name, latitude, longitude, provider, provider_place_id FROM place WHERE id = :id AND user_id = :u")
                 .param("id", placeId)
                 .param("u", userId)
-                .query((rs, n) -> PlaceDto.map(rs, ""))
+                .query((rs, n) -> PlaceDto.mapLinked(rs))
                 .optional()
                 .orElseThrow(ApiException::notFound);
     }
@@ -89,10 +108,10 @@ public class PlaceService {
         if (placeIds.isEmpty()) {
             return result;
         }
-        jdbc.sql("SELECT id, name, latitude, longitude FROM place WHERE user_id = :u AND id IN (:ids)")
+        jdbc.sql("SELECT id, name, latitude, longitude, provider, provider_place_id FROM place WHERE user_id = :u AND id IN (:ids)")
                 .param("u", userId)
                 .param("ids", placeIds)
-                .query((rs, n) -> PlaceDto.map(rs, ""))
+                .query((rs, n) -> PlaceDto.mapLinked(rs))
                 .list()
                 .forEach(place -> result.put(place.id(), place));
         return result;

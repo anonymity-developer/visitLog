@@ -4,7 +4,11 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-public record PlaceDto(long id, String name, Double latitude, Double longitude) {
+public record PlaceDto(long id, String name, Double latitude, Double longitude, String providerUrl) {
+
+    public PlaceDto(long id, String name, Double latitude, Double longitude) {
+        this(id, name, latitude, longitude, null);
+    }
 
     /** Maps columns {@code <prefix>id, <prefix>name, <prefix>latitude, <prefix>longitude}. */
     public static PlaceDto map(ResultSet rs, String prefix) throws SQLException {
@@ -16,5 +20,12 @@ public record PlaceDto(long id, String name, Double latitude, Double longitude) 
 
     public boolean hasCoordinates() {
         return latitude != null && longitude != null;
+    }
+
+    static PlaceDto mapLinked(ResultSet rs) throws SQLException {
+        PlaceDto place = map(rs, "");
+        String url = "KAKAO".equals(rs.getString("provider"))
+                ? KakaoPlaceClient.providerUrl(rs.getString("provider_place_id")) : null;
+        return new PlaceDto(place.id(), place.name(), place.latitude(), place.longitude(), url);
     }
 }

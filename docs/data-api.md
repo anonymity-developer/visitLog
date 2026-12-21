@@ -159,3 +159,9 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 ### 홈의 최근 방문
 
 `GET /api/v1/visits/recent?limit=8`은 날짜가 있는 내 확정 방문을 최대 20건까지 조회한다. 기본 한도는 8이다. 날짜와 알려진 시각의 내림차순으로 조회하고, 같은 날의 시간 미상 방문은 알려진 시각 뒤에 둔다. 정렬 값이 같으면 ID 내림차순을 사용한다. 응답은 `[{id, localDate, localTime, placeName, note, coverThumbnailUrl}]`이다. 날짜 미상은 타임라인에서 볼 수 있다.
+
+### 장소 검색과 확정
+
+- `GET /api/v1/places/search`는 `mode=keyword|address|nearby`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center}`다. 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
+- `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 재사용한다. 카카오 장소 ID를 저장하고 `providerUrl`을 생성한다. 검색 결과의 상호·카테고리·주소·좌표는 응답을 표시하는 동안에만 쓴다. 사용자가 입력한 장소명과 직접 선택한 핀 또는 소유 사진의 GPS를 기록에 저장한다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
+- 키 미설정 `503 PLACE_SEARCH_DISABLED`, 공급자 요청 제한 `429 PLACE_RATE_LIMITED`, 조회 실패 `502 PLACE_SEARCH_UNAVAILABLE`, 선택한 결과 변경 `409 PLACE_RESULT_CHANGED`에서 직접 장소 등록을 사용할 수 있다.
