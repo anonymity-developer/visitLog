@@ -114,6 +114,59 @@ class MySqlConcurrencyIT extends ApiTestSupport {
         }
     }
 
+    @RepeatedTest(10)
+    void concurrentEditsOfOneVersionHaveExactlyOneWinner() throws Exception {
+        long visitId = confirmedVisit(USER_A, "edit-race", 1, "2026-03-10", null, null).get("id").asLong();
+        List<Callable<MvcResult>> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String note = "edit-" + i;
+            requests.add(() -> patchJson(USER_A, "/api/v1/visits/" + visitId,
+                    draftEdit(0, "2026-03-11", null, null, null, note)).andReturn());
+        }
+
+        List<MvcResult> results = runTogether(requests);
+
+        assertThat(statuses(results)).containsExactlyInAnyOrder(200, 409, 409, 409, 409, 409, 409, 409);
+        int winner = statuses(results).indexOf(200);
+        JsonNode current = json(getAs(USER_A, "/api/v1/visits/" + visitId));
+        assertThat(current.get("note").asText()).isEqualTo("edit-" + winner);
+        assertThat(current.get("version").asInt()).isEqualTo(1);
+        assertThat(json(results.get(winner))).isEqualTo(current);
+    }
+
+    @RepeatedTest(20)
+    void editAndDeleteRaceHasExactlyOneWinner() throws Exception {
+        long visitId = confirmedVisit(USER_A, "delete-race", 2, "2026-03-10", null, null).get("id").asLong();
+
+        List<MvcResult> results = runTogether(List.of(
+                () -> patchJson(USER_A, "/api/v1/visits/" + visitId,
+                        draftEdit(0, null, null, null, null, "edited")).andReturn(),
+                () -> deleteVisit(USER_A, visitId, 0).andReturn()));
+
+        List<Integer> statuses = statuses(results);
+        if (statuses.get(1) == 204) {
+            assertThat(statuses.get(0)).isEqualTo(404);
+            for (String table : List.of("visit", "visit_photo", "visit_draft", "draft_photo", "photo")) {
+                assertThat(countRows("SELECT COUNT(*) FROM " + table)).as(table).isZero();
+            }
+        } else {
+            assertThat(statuses).containsExactly(200, 409);
+            assertThat(json(results.get(1)).get("code").asText()).isEqualTo("VERSION_CONFLICT");
+            assertThat(countRows("SELECT COUNT(*) FROM visit_photo")).isEqualTo(2);
+            assertThat(countRows("SELECT COUNT(*) FROM photo")).isEqualTo(2);
+        }
+    }
+
+    @RepeatedTest(10)
+    void concurrentDeletesSucceedOnce() throws Exception {
+        long visitId = confirmedVisit(USER_A, "double-delete", 1, "2026-03-10", null, null).get("id").asLong();
+
+        List<MvcResult> results = runTogether(Collections.nCopies(5, () -> deleteVisit(USER_A, visitId, 0).andReturn()));
+
+        assertThat(statuses(results)).containsExactlyInAnyOrder(204, 404, 404, 404, 404);
+        assertThat(countRows("SELECT COUNT(*) FROM photo")).isZero();
+    }
+
     // ------------------------------------------------------------- helpers
 
     private int setDate(long draftId) throws Exception {

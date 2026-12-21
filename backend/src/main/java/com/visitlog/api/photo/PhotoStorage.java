@@ -69,8 +69,8 @@ public class PhotoStorage {
         try {
             Files.deleteIfExists(resolve(key));
         } catch (IOException | RuntimeException e) {
-            // Orphans are removed by a later cleanup job; the key itself is not sensitive but stays out of logs.
-            log.warn("Failed to delete a stored photo object during rollback");
+            // OrphanPhotoCleanup retries later; the key itself is not sensitive but stays out of logs.
+            log.warn("Failed to delete a stored photo object");
         }
     }
 

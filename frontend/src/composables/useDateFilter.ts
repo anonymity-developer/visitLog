@@ -49,8 +49,9 @@ export function useDateFilter() {
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 
-/** Formats a user-entered local date without any time zone conversion. */
-export function formatLocalDate(date: string): string {
+/** Formats a user-entered local date without any time zone conversion. null means the date is unknown. */
+export function formatLocalDate(date: string | null): string {
+  if (!date) return '날짜 미상'
   if (!DATE_PATTERN.test(date)) return date
   const [year, month, day] = date.split('-').map(Number)
   const weekday = new Date(year, month - 1, day).getDay()

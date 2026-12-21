@@ -205,6 +205,9 @@ onBeforeUnmount(() => abortController?.abort())
   <section v-if="outcome" class="panel" aria-labelledby="result-title">
     <h2 id="result-title" class="panel-title">업로드 결과</h2>
     <p v-if="outcome.replayed" class="muted">이미 접수된 업로드예요. 현재 배치 상태를 보여 드려요.</p>
+    <p v-if="outcome.replayed && outcome.accepted.length === 0" class="muted">
+      방문을 삭제해서 남은 사진이 없어요. 사진을 다시 고르면 새로 올릴 수 있어요.
+    </p>
     <p>
       접수 <strong>{{ outcome.accepted.length }}장</strong>
       <template v-if="outcome.rejected.length"> · 거부 <strong class="text-error">{{ outcome.rejected.length }}개</strong></template>
@@ -237,6 +240,9 @@ onBeforeUnmount(() => abortController?.abort())
           <div class="muted small">
             <template v-if="batchInfo[item.batchId] === 'missing'">찾을 수 없는 업로드예요.</template>
             <template v-else-if="batchInfo[item.batchId] === 'error'">상태를 불러오지 못했어요.</template>
+            <template v-else-if="(batchInfo[item.batchId] as UploadBatch | undefined)?.photoCount === 0">
+              방문을 삭제해서 남은 사진이 없어요.
+            </template>
             <template v-else-if="batchInfo[item.batchId]">
               사진 {{ (batchInfo[item.batchId] as UploadBatch).photoCount }}장 · 초안
               {{ (batchInfo[item.batchId] as UploadBatch).draftCount }}개 중 미확정

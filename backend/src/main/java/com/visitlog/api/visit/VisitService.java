@@ -2,9 +2,11 @@ package com.visitlog.api.visit;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -12,15 +14,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Inputs;
 import com.visitlog.api.photo.PhotoDto;
 import com.visitlog.api.photo.PhotoQueries;
+import com.visitlog.api.photo.PhotoStorage;
 import com.visitlog.api.place.PlaceDto;
 import com.visitlog.api.place.PlaceService;
 
@@ -28,25 +34,31 @@ import com.visitlog.api.place.PlaceService;
 public class VisitService {
 
     private static final String COLUMNS =
-            "id, source_draft_id, place_id, local_date, local_time, companion, note";
-    /** Timeline order: local date, then local time with unknown time last, then id. Works on MySQL and H2. */
-    private static final String ORDER = " ORDER BY local_date, (local_time IS NULL), local_time, id";
+            "id, version, source_draft_id, place_id, local_date, local_time, companion, note";
+    /** Timeline order: local date, then local time, then id; unknown values last. Works on MySQL and H2. */
+    private static final String ORDER =
+            " ORDER BY (local_date IS NULL), local_date, (local_time IS NULL), local_time, id";
 
     private final JdbcClient jdbc;
     private final PhotoQueries photos;
     private final PlaceService places;
+    private final PhotoStorage storage;
+    private final TransactionTemplate tx;
 
-    public VisitService(JdbcClient jdbc, PhotoQueries photos, PlaceService places) {
+    public VisitService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
+                        PlaceService places, PhotoStorage storage) {
         this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(transactionManager);
+        this.storage = storage;
         this.photos = photos;
         this.places = places;
     }
 
-    record VisitRow(long id, long sourceDraftId, Long placeId, LocalDate localDate, LocalTime localTime,
+    record VisitRow(long id, int version, long sourceDraftId, Long placeId, LocalDate localDate, LocalTime localTime,
                     String companion, String note) {
 
         static VisitRow map(ResultSet rs, int rowNum) throws SQLException {
-            return new VisitRow(rs.getLong("id"), rs.getLong("source_draft_id"),
+            return new VisitRow(rs.getLong("id"), rs.getInt("version"), rs.getLong("source_draft_id"),
                     rs.getObject("place_id", Long.class), rs.getObject("local_date", LocalDate.class),
                     rs.getObject("local_time", LocalTime.class), rs.getString("companion"), rs.getString("note"));
         }
@@ -96,6 +108,128 @@ public class VisitService {
                 .map(row -> assemble(userId, List.of(row)).get(0));
     }
 
+    /** Visits keyed by source draft id; drafts without a visit are absent. */
+    public Map<Long, VisitDto> bySourceDrafts(long userId, Collection<Long> draftIds) {
+        Map<Long, VisitDto> result = new HashMap<>();
+        if (draftIds.isEmpty()) {
+            return result;
+        }
+        List<VisitRow> rows = jdbc.sql("SELECT " + COLUMNS
+                        + " FROM visit WHERE user_id = :u AND source_draft_id IN (:ids)")
+                .param("u", userId)
+                .param("ids", draftIds)
+                .query(VisitRow::map)
+                .list();
+        assemble(userId, rows).forEach(visit -> result.put(visit.sourceDraftId(), visit));
+        return result;
+    }
+
+    // ---------------------------------------------------------------- edit / delete
+
+    public VisitDto update(CurrentUser user, long visitId, UpdateVisitRequest request) {
+        if (request == null || request.version() == null) {
+            throw ApiException.validation("version이 필요합니다.");
+        }
+        LocalDate localDate = Inputs.parseDate(request.localDate(), "localDate");
+        LocalTime localTime = Inputs.parseTime(request.localTime(), "localTime");
+        String companion = Inputs.optionalText(request.companion(), Inputs.COMPANION_MAX, "companion");
+        String note = Inputs.optionalText(request.note(), Inputs.NOTE_MAX, "note");
+
+        requireVisit(user.id(), visitId);
+        if (request.placeId() != null) {
+            places.requireOwned(user.id(), request.placeId());
+        }
+
+        // The response is read in the same transaction, so it is exactly the version this request wrote.
+        return tx.execute(status -> {
+            int updated = jdbc.sql("""
+                            UPDATE visit
+                            SET local_date = :d, local_time = :t, place_id = :p, companion = :c, note = :n,
+                                version = version + 1
+                            WHERE id = :id AND user_id = :u AND version = :v
+                            """)
+                    .param("d", localDate, Types.DATE)
+                    .param("t", localTime, Types.TIME)
+                    .param("p", request.placeId(), Types.BIGINT)
+                    .param("c", companion, Types.VARCHAR)
+                    .param("n", note, Types.VARCHAR)
+                    .param("id", visitId)
+                    .param("u", user.id())
+                    .param("v", request.version())
+                    .update();
+            if (updated == 0) {
+                throw missingOrStale(user.id(), visitId);
+            }
+            return get(user.id(), visitId);
+        });
+    }
+
+    /**
+     * Deletes the visit with its source draft and photos. Files are removed after the commit; whatever
+     * cannot be removed then is no longer referenced and is picked up by the orphan cleanup.
+     */
+    public void delete(CurrentUser user, long visitId, int version) {
+        List<String> keys = tx.execute(status -> {
+            // Row lock: a concurrent PATCH or DELETE waits here and then sees the new version or no row.
+            VisitRow visit = jdbc.sql("SELECT " + COLUMNS + " FROM visit WHERE id = :id AND user_id = :u FOR UPDATE")
+                    .param("id", visitId)
+                    .param("u", user.id())
+                    .query(VisitRow::map)
+                    .optional()
+                    .orElseThrow(ApiException::notFound);
+            if (visit.version() != version) {
+                throw ApiException.versionConflict();
+            }
+            record StoredPhoto(long id, String storageKey, String thumbnailKey) {
+            }
+            List<StoredPhoto> stored = jdbc.sql("""
+                            SELECT p.id, p.storage_key, p.thumbnail_key
+                            FROM visit_photo vp JOIN photo p ON p.id = vp.photo_id
+                            WHERE vp.visit_id = :v AND p.user_id = :u
+                            """)
+                    .param("v", visitId)
+                    .param("u", user.id())
+                    .query((rs, n) -> new StoredPhoto(rs.getLong("id"), rs.getString("storage_key"),
+                            rs.getString("thumbnail_key")))
+                    .list();
+            jdbc.sql("DELETE FROM visit_photo WHERE visit_id = :v").param("v", visitId).update();
+            jdbc.sql("DELETE FROM visit WHERE id = :v AND user_id = :u")
+                    .param("v", visitId).param("u", user.id()).update();
+            jdbc.sql("DELETE FROM draft_photo WHERE draft_id = :d").param("d", visit.sourceDraftId()).update();
+            jdbc.sql("DELETE FROM visit_draft WHERE id = :d AND user_id = :u")
+                    .param("d", visit.sourceDraftId()).param("u", user.id()).update();
+            if (!stored.isEmpty()) {
+                jdbc.sql("DELETE FROM photo WHERE id IN (:ids) AND user_id = :u")
+                        .param("ids", stored.stream().map(StoredPhoto::id).toList())
+                        .param("u", user.id())
+                        .update();
+            }
+            return stored.stream().flatMap(p -> Stream.of(p.storageKey(), p.thumbnailKey())).toList();
+        });
+        Objects.requireNonNull(keys).forEach(storage::deleteQuietly);
+    }
+
+    private void requireVisit(long userId, long visitId) {
+        if (!exists(userId, visitId)) {
+            throw ApiException.notFound();
+        }
+    }
+
+    private ApiException missingOrStale(long userId, long visitId) {
+        return exists(userId, visitId) ? ApiException.versionConflict() : ApiException.notFound();
+    }
+
+    private boolean exists(long userId, long visitId) {
+        return jdbc.sql("SELECT id FROM visit WHERE id = :id AND user_id = :u")
+                .param("id", visitId)
+                .param("u", userId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
+    }
+
+    // ---------------------------------------------------------------- map
+
     public List<MapPinDto> map(CurrentUser user, String fromRaw, String toRaw) {
         Range range = range(fromRaw, toRaw);
         StringBuilder sql = new StringBuilder("""
@@ -107,7 +241,7 @@ public class VisitService {
         Map<String, Object> params = new HashMap<>();
         params.put("u", user.id());
         appendRange(sql, params, range, "v.");
-        sql.append(" ORDER BY v.local_date, (v.local_time IS NULL), v.local_time, v.id");
+        sql.append(" ORDER BY (v.local_date IS NULL), v.local_date, (v.local_time IS NULL), v.local_time, v.id");
 
         record PinRow(long visitId, LocalDate localDate, LocalTime localTime, PlaceDto place) {
         }
@@ -145,7 +279,7 @@ public class VisitService {
                 rows.stream().map(VisitRow::placeId).filter(Objects::nonNull).distinct().toList());
         Map<Long, List<PhotoDto>> photosByVisit = photos.byVisitIds(userId, rows.stream().map(VisitRow::id).toList());
         return rows.stream()
-                .map(row -> new VisitDto(row.id(), Inputs.formatDate(row.localDate()),
+                .map(row -> new VisitDto(row.id(), row.version(), Inputs.formatDate(row.localDate()),
                         Inputs.formatTime(row.localTime()),
                         row.placeId() == null ? null : placeById.get(row.placeId()),
                         row.companion(), row.note(),
@@ -162,6 +296,7 @@ public class VisitService {
         return new Range(from, to);
     }
 
+    /** Any bound excludes visits with an unknown date, because NULL never satisfies the comparison. */
     private static void appendRange(StringBuilder sql, Map<String, Object> params, Range range, String alias) {
         if (range.from() != null) {
             sql.append(" AND ").append(alias).append("local_date >= :from");

@@ -1,5 +1,6 @@
 package com.visitlog.api;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -138,6 +139,10 @@ public abstract class ApiTestSupport {
                 .content(objectMapper.writeValueAsString(body)));
     }
 
+    protected ResultActions deleteVisit(long userId, long visitId, int version) throws Exception {
+        return mvc.perform(as(userId, delete("/api/v1/visits/" + visitId).param("version", String.valueOf(version))));
+    }
+
     protected JsonNode json(MvcResult result) throws Exception {
         return objectMapper.readTree(result.getResponse().getContentAsByteArray());
     }
@@ -165,6 +170,16 @@ public abstract class ApiTestSupport {
         body.put("companion", companion);
         body.put("note", note);
         return body;
+    }
+
+    /** Uploads {@code photoCount} synthetic photos and confirms them as one visit (version 0). */
+    protected JsonNode confirmedVisit(long userId, String key, int photoCount, String localDate, String localTime,
+                                      Long placeId) throws Exception {
+        long draftId = upload(userId, key, jpegs(key + "-", photoCount)).get("draftIds").get(0).asLong();
+        patchJson(userId, "/api/v1/drafts/" + draftId, draftEdit(0, localDate, localTime, placeId, null, null))
+                .andExpect(status().isOk());
+        return json(postJson(userId, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 1))
+                .andExpect(status().isCreated()));
     }
 
     protected JsonNode createPlace(long userId, String name, Double latitude, Double longitude) throws Exception {

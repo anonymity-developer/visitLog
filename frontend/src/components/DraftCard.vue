@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import type { Draft, Place } from '../types/api'
 import type { DraftFields, DraftForm } from '../types/ui'
@@ -27,29 +28,6 @@ const emit = defineEmits<{
   'place-created': [place: Place]
   'dirty-change': [dirty: boolean]
 }>()
-
-function formOf(draft: Draft): DraftForm {
-  return {
-    localDate: draft.localDate ?? '',
-    localTime: draft.localTime ? draft.localTime.slice(0, 5) : '',
-    placeId: draft.place?.id ?? null,
-    companion: draft.companion ?? '',
-    note: draft.note ?? '',
-  }
-}
-
-function fieldsOf(form: DraftForm): DraftFields {
-  const text = (value: string) => (value.trim() === '' ? null : value.trim())
-  return {
-    localDate: form.localDate || null,
-    localTime: form.localTime ? form.localTime.slice(0, 5) : null,
-    placeId: form.placeId,
-    companion: text(form.companion),
-    note: text(form.note),
-  }
-}
-
-const sameFields = (a: DraftFields, b: DraftFields) => JSON.stringify(a) === JSON.stringify(b)
 
 const serverFields = (draft: Draft) => fieldsOf(formOf(draft))
 
@@ -92,11 +70,15 @@ watch(dirty, (value) => emit('dirty-change', value), { immediate: true })
 const missingForConfirm = computed(() => {
   const missing: string[] = []
   if (props.draft.photos.length === 0) missing.push('사진 1장 이상')
-  if (!form.localDate) missing.push('방문 날짜')
   return missing
 })
 
 const canConfirm = computed(() => isOpen.value && missingForConfirm.value.length === 0 && !props.busy)
+const confirmLabel = computed(() => {
+  const label = form.localDate ? '확정' : '날짜 미상으로 확정'
+  return dirty.value ? `저장하고 ${label}` : label
+})
+const formElement = ref<HTMLFormElement | null>(null)
 const canDelete = computed(() => isOpen.value && props.draft.photos.length === 0)
 const fieldId = (name: string) => `draft-${props.draft.id}-${name}`
 
@@ -105,7 +87,10 @@ function save() {
 }
 
 function confirm() {
-  if (canConfirm.value) emit('confirm', dirty.value ? fieldsOf(form) : null, baseVersion.value)
+  if (!canConfirm.value) return
+  // A half-typed date reads as ''. Let the browser point it out instead of confirming as date unknown.
+  if (formElement.value && !formElement.value.reportValidity()) return
+  emit('confirm', dirty.value ? fieldsOf(form) : null, baseVersion.value)
 }
 
 function revert() {
@@ -162,7 +147,7 @@ function revert() {
     <dl v-if="!isOpen" class="draft-summary">
       <div>
         <dt>날짜</dt>
-        <dd>{{ draft.localDate ? formatLocalDate(draft.localDate) : '-' }}</dd>
+        <dd>{{ formatLocalDate(draft.localDate) }}</dd>
       </div>
       <div>
         <dt>시각</dt>
@@ -184,10 +169,10 @@ function revert() {
     </dl>
 
     <!-- Open: edit form -->
-    <form v-else class="draft-form" @submit.prevent="save">
+    <form v-else ref="formElement" class="draft-form" @submit.prevent="save">
       <div class="form-grid">
         <label class="field" :for="fieldId('date')">
-          <span>방문 날짜 <em class="required">필수</em></span>
+          <span>방문 날짜 <em class="optional">선택, 비우면 날짜 미상</em></span>
           <input :id="fieldId('date')" v-model="form.localDate" type="date" :disabled="busy" />
         </label>
         <label class="field" :for="fieldId('time')">
@@ -226,7 +211,7 @@ function revert() {
       <div class="actions">
         <button type="submit" class="button" :disabled="!dirty || busy">저장</button>
         <button type="button" class="button button-primary" :disabled="!canConfirm" @click="confirm">
-          {{ dirty ? '저장하고 확정' : '확정' }}
+          {{ confirmLabel }}
         </button>
         <button v-if="dirty" type="button" class="link-button" :disabled="busy" @click="revert">변경 취소</button>
       </div>

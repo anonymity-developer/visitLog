@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave, RouterLink } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { errorMessage, isApiError, isConflict } from '../api/client'
 import { confirmDraft, deleteDraft, updateDraft } from '../api/drafts'
 import { listPlaces } from '../api/places'
@@ -8,6 +8,7 @@ import { createDraft, getUploadBatch, listDrafts, movePhotos } from '../api/uplo
 import DraftCard from '../components/DraftCard.vue'
 import NoticeBar from '../components/NoticeBar.vue'
 import StateMessage from '../components/StateMessage.vue'
+import { useLeaveGuard } from '../composables/useLeaveGuard'
 import type { Draft, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
@@ -32,6 +33,8 @@ const resetTokens = ref<Record<number, number>>({})
 const moveTarget = ref<number | ''>('')
 
 const openDrafts = computed(() => drafts.value.filter((draft) => draft.status === 'OPEN'))
+// Deleting a visit removes its draft and photos, so a batch can end up with nothing left.
+const hasPhotos = computed(() => drafts.value.some((draft) => draft.photos.length > 0))
 const confirmedCount = computed(() => drafts.value.length - openDrafts.value.length)
 
 function setOf(ids: Iterable<number>): Set<number> {
@@ -77,6 +80,9 @@ async function reloadDrafts() {
     drafts.value = draftResult
     const photoIdsInOpen = new Set(openDrafts.value.flatMap((draft) => draft.photos.map((photo) => photo.id)))
     selected.value = setOf([...selected.value].filter((id) => photoIdsInOpen.has(id)))
+    // A draft can disappear with its deleted visit; its edits must not keep the leave warning on.
+    const openIds = new Set(openDrafts.value.map((draft) => draft.id))
+    dirtyIds.value = setOf([...dirtyIds.value].filter((id) => openIds.has(id)))
   } catch (error) {
     if (isApiError(error, 'NOT_FOUND')) state.value = 'not-found'
     else notice.value = { kind: 'error', text: `최신 내용을 불러오지 못했어요. ${errorMessage(error)}` }
@@ -235,21 +241,12 @@ function onDirtyChange(draftId: number, dirty: boolean) {
   dirtyIds.value = withId(dirtyIds.value, draftId, dirty)
 }
 
-const LEAVE_WARNING = '저장하지 않은 초안 변경이 있어요. 이 화면을 떠날까요?'
-
-onBeforeRouteLeave(() => dirtyIds.value.size === 0 || window.confirm(LEAVE_WARNING))
-
-function onBeforeUnload(event: BeforeUnloadEvent) {
-  if (dirtyIds.value.size > 0) event.preventDefault()
-}
+useLeaveGuard(() => dirtyIds.value.size > 0, '저장하지 않은 초안 변경이 있어요. 이 화면을 떠날까요?')
 
 onMounted(() => {
-  window.addEventListener('beforeunload', onBeforeUnload)
   void loadAll()
   void loadPlaces()
 })
-
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
 </script>
 
 <template>
@@ -259,8 +256,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
     <p v-if="batch">
       사진 {{ batch.photoCount }}장 · 초안 {{ batch.draftCount }}개 (확정 {{ confirmedCount }}, 편집 중 {{ batch.openDraftCount }})
     </p>
-    <p class="muted">
-      사진을 골라 다른 초안으로 옮기면 방문을 나눌 수 있어요. 날짜만 있으면 장소를 정하지 않아도 확정할 수 있어요.
+    <p v-if="hasPhotos" class="muted">
+      사진을 골라 다른 초안으로 옮기면 방문을 나눌 수 있어요. 날짜나 장소를 몰라도 확정할 수 있어요.
     </p>
   </section>
 
@@ -308,9 +305,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
     <StateMessage
       v-if="drafts.length === 0"
       kind="empty"
-      title="초안이 없어요"
-      description="빈 초안을 만들어 사진을 옮길 수 있어요."
-    />
+      title="남은 초안이 없어요"
+      description="방문을 삭제하면 사진과 원본 초안도 함께 지워져요. 다시 기록하려면 사진을 새로 올려 주세요."
+    >
+      <RouterLink to="/" class="button">사진 올리기</RouterLink>
+    </StateMessage>
 
     <div class="draft-list">
       <DraftCard
@@ -332,7 +331,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
       />
     </div>
 
-    <div class="actions">
+    <div v-if="hasPhotos" class="actions">
       <button type="button" class="button" :disabled="moving" @click="addDraft">새 초안 만들기</button>
       <RouterLink v-if="confirmedCount > 0" to="/timeline" class="button">타임라인 보기</RouterLink>
     </div>

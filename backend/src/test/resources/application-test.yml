@@ -1,4 +1,4 @@
-# Tests run without Docker: H2 in MySQL mode with the same Flyway migrations (V1, V2).
+# Tests run without Docker: H2 in MySQL mode with the same Flyway migrations (V1 onwards).
 # DATABASE_TO_LOWER is intentionally not set: all app SQL uses unquoted identifiers, which H2 folds
 # consistently, and Flyway manages its own (quoted) history table. This keeps Flyway on its default H2 path
 # and avoids schema/table name case mismatches for flyway_schema_history.
@@ -12,3 +12,5 @@ spring:
 visitlog:
   storage:
     dir: target/test-storage/${random.uuid}
+    cleanup:
+      enabled: false # Tests call OrphanPhotoCleanup directly.

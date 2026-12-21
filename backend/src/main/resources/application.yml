@@ -19,6 +19,12 @@ server:
 visitlog:
   storage:
     dir: ${VISITLOG_STORAGE_DIR:./.data/photos}
+    # Removes files no photo row refers to. Off by default: running against another database with the
+    # same storage directory would delete the first database's photos. compose.yaml pairs the two and turns it on.
+    cleanup:
+      enabled: ${VISITLOG_STORAGE_CLEANUP_ENABLED:false}
+      interval: PT1H
+      grace: PT24H
 
 management:
   endpoints:

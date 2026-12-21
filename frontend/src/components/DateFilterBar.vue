@@ -55,5 +55,6 @@ function clearAll() {
         {{ linkTo === '/map' ? '같은 기간 지도 보기' : '같은 기간 타임라인 보기' }}
       </RouterLink>
     </p>
+    <p v-if="from || to" class="filter-note">기간을 정하면 날짜 미상 방문은 빠져요. ‘전체’를 누르면 함께 보여요.</p>
   </section>
 </template>

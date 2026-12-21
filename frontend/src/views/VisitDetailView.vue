@@ -1,20 +1,41 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
-import { getVisit } from '../api/visits'
+import { listPlaces } from '../api/places'
+import { deleteVisit, getVisit, updateVisit } from '../api/visits'
+import DeleteVisitDialog from '../components/DeleteVisitDialog.vue'
+import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
+import VisitEditForm from '../components/VisitEditForm.vue'
 import { formatLocalDate, formatLocalTime, useDateFilter } from '../composables/useDateFilter'
-import type { Visit } from '../types/api'
+import { useLeaveGuard } from '../composables/useLeaveGuard'
+import type { Place, Visit } from '../types/api'
+import type { DraftFields, Notice } from '../types/ui'
 
 const props = defineProps<{ visitId: number }>()
 
 const router = useRouter()
-const { setDay } = useDateFilter()
+const { setAll, setDay } = useDateFilter()
 const visit = ref<Visit | null>(null)
 const state = ref<'loading' | 'ready' | 'not-found' | 'error'>('loading')
 const loadError = ref('')
+const notice = ref<Notice | null>(null)
+const busy = ref<'save' | 'reload' | 'delete' | null>(null)
+
+const editing = ref(false)
+const dirty = ref(false)
+const conflict = ref(false)
+// Bumping the key remounts the form so it starts over from the current visit.
+const formKey = ref(0)
+const places = ref<Place[]>([])
+const placesError = ref(false)
+const editButton = ref<HTMLButtonElement | null>(null)
+
+const confirmingDelete = ref(false)
+const deleteError = ref('')
+let unmounted = false
 
 async function load() {
   state.value = 'loading'
@@ -32,11 +53,129 @@ async function load() {
 
 function openDay(path: '/timeline' | '/map') {
   if (!visit.value) return
-  setDay(visit.value.localDate)
+  if (visit.value.localDate) setDay(visit.value.localDate)
+  else setAll()
   void router.push(path)
 }
 
+function showNotFound() {
+  editing.value = false
+  dirty.value = false
+  confirmingDelete.value = false
+  state.value = 'not-found'
+}
+
+async function loadPlaces() {
+  try {
+    places.value = await listPlaces()
+    placesError.value = false
+  } catch {
+    placesError.value = true
+  }
+}
+
+function onPlaceCreated(place: Place) {
+  places.value = [...places.value.filter((item) => item.id !== place.id), place].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+}
+
+function startEdit() {
+  notice.value = null
+  conflict.value = false
+  editing.value = true
+  void loadPlaces()
+}
+
+async function closeEdit() {
+  editing.value = false
+  dirty.value = false
+  conflict.value = false
+  await nextTick()
+  editButton.value?.focus()
+}
+
+/** Replaces the shown visit with the server's. On failure the old one, its version and any edits stay. */
+async function reloadLatest(): Promise<boolean> {
+  busy.value = 'reload'
+  try {
+    visit.value = await getVisit(props.visitId)
+    return true
+  } catch (error) {
+    if (isApiError(error, 'NOT_FOUND')) showNotFound()
+    else notice.value = { kind: 'error', text: `최신 내용을 불러오지 못했어요. ${errorMessage(error)}` }
+    return false
+  } finally {
+    busy.value = null
+  }
+}
+
+async function cancelEdit() {
+  const outdated = conflict.value
+  await closeEdit()
+  if (outdated) await reloadLatest()
+}
+
+async function loadLatestIntoForm() {
+  if (busy.value || !(await reloadLatest())) return
+  conflict.value = false
+  formKey.value += 1
+  notice.value = { kind: 'info', text: '최신 내용을 불러왔어요. 확인한 뒤 다시 수정해 주세요.' }
+}
+
+async function save(fields: DraftFields) {
+  if (!visit.value || busy.value) return
+  busy.value = 'save'
+  notice.value = null
+  try {
+    // visit.version only moves when the user saves or loads the latest, so a retry after a 409 conflicts again.
+    visit.value = await updateVisit(visit.value.id, { version: visit.value.version, ...fields })
+    busy.value = null
+    notice.value = { kind: 'success', text: '방문을 수정했어요. 타임라인과 지도에도 반영돼요.' }
+    await closeEdit()
+  } catch (error) {
+    if (isApiError(error, 'VERSION_CONFLICT')) conflict.value = true
+    else if (isApiError(error, 'NOT_FOUND')) showNotFound()
+    else notice.value = { kind: 'error', text: errorMessage(error) }
+  } finally {
+    busy.value = null
+  }
+}
+
+function askDelete() {
+  notice.value = null
+  deleteError.value = ''
+  confirmingDelete.value = true
+}
+
+async function remove() {
+  if (!visit.value || busy.value) return
+  busy.value = 'delete'
+  deleteError.value = ''
+  try {
+    await deleteVisit(visit.value.id, visit.value.version)
+    // The user may have moved on while the request was running; do not pull them back.
+    if (!unmounted) await router.replace('/timeline')
+  } catch (error) {
+    if (isApiError(error, 'VERSION_CONFLICT')) {
+      confirmingDelete.value = false
+      if (await reloadLatest()) {
+        notice.value = {
+          kind: 'error',
+          text: '다른 곳에서 이 방문이 바뀌어 삭제하지 않았어요. 최신 내용을 불러왔으니 확인한 뒤 다시 삭제해 주세요.',
+        }
+      }
+    } else if (isApiError(error, 'NOT_FOUND')) showNotFound()
+    else if (confirmingDelete.value) deleteError.value = errorMessage(error)
+    // The browser can force the dialog closed while the request is running.
+    else notice.value = { kind: 'error', text: `방문을 삭제하지 못했어요. ${errorMessage(error)}` }
+  } finally {
+    busy.value = null
+  }
+}
+
+useLeaveGuard(() => dirty.value, '저장하지 않은 방문 변경이 있어요. 이 화면을 떠날까요?')
+
 onMounted(load)
+onBeforeUnmount(() => (unmounted = true))
 </script>
 
 <template>
@@ -58,7 +197,29 @@ onMounted(load)
       <p>{{ formatLocalDate(visit.localDate) }} · {{ formatLocalTime(visit.localTime) }}</p>
     </section>
 
-    <section class="panel">
+    <NoticeBar :notice="notice" @close="notice = null" />
+
+    <template v-if="editing">
+      <p v-if="placesError" class="small text-error">
+        장소 목록을 불러오지 못했어요.
+        <button type="button" class="link-button" @click="loadPlaces">다시 불러오기</button>
+      </p>
+      <VisitEditForm
+        :key="formKey"
+        :visit="visit"
+        :places="places"
+        :busy="busy !== null"
+        :saving="busy === 'save'"
+        :conflict="conflict"
+        @save="save"
+        @cancel="cancelEdit"
+        @load-latest="loadLatestIntoForm"
+        @place-created="onPlaceCreated"
+        @dirty-change="dirty = $event"
+      />
+    </template>
+
+    <section v-else class="panel">
       <dl class="draft-summary">
         <div>
           <dt>동행인</dt>
@@ -79,14 +240,18 @@ onMounted(load)
         </div>
       </dl>
       <div class="actions">
-        <button type="button" class="button" @click="openDay('/timeline')">이 날 타임라인</button>
+        <button ref="editButton" type="button" class="button button-primary" :disabled="busy !== null" @click="startEdit">수정</button>
+        <button type="button" class="button button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
+        <button type="button" class="button" @click="openDay('/timeline')">
+          {{ visit.localDate ? '이 날 타임라인' : '전체 기간 타임라인' }}
+        </button>
         <button
           v-if="visit.place && visit.place.latitude !== null"
           type="button"
           class="button"
           @click="openDay('/map')"
         >
-          이 날 지도
+          {{ visit.localDate ? '이 날 지도' : '전체 기간 지도' }}
         </button>
       </div>
     </section>
@@ -97,5 +262,14 @@ onMounted(load)
         <PhotoThumb v-for="photo in visit.photos" :key="photo.id" :url="photo.thumbnailUrl" :alt="photo.fileName" size="lg" />
       </div>
     </section>
+
+    <DeleteVisitDialog
+      v-if="confirmingDelete"
+      :photo-count="visit.photos.length"
+      :deleting="busy === 'delete'"
+      :error="deleteError"
+      @confirm="remove"
+      @close="confirmingDelete = false"
+    />
   </template>
 </template>

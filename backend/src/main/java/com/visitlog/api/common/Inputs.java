@@ -11,6 +11,9 @@ import java.util.regex.Pattern;
 /** Parsing and formatting helpers for user-entered local dates and times (no time zone conversion). */
 public final class Inputs {
 
+    public static final int COMPANION_MAX = 100;
+    public static final int NOTE_MAX = 1000;
+
     private static final Pattern TIME = Pattern.compile("^([01]\\d|2[0-3]):([0-5]\\d)$");
 
     private Inputs() {
