@@ -61,10 +61,12 @@ PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWOR
 
 | 검증 | 명령 |
 | --- | --- |
-| 백엔드 빌드·테스트 | `cd backend && ./mvnw verify` |
+| 백엔드 빌드·테스트 | `cd backend && ./mvnw verify`. MySQL 8.4 테스트(`*IT`)에 Docker 필요. Docker 없이 H2 테스트만 돌리려면 `./mvnw test` |
 | Vue 타입 검사·빌드 | `cd frontend && npm ci && npm run build` |
 | Compose 구성 확인 | `docker compose config --quiet` |
 | 기동 및 연결 검사 | 저장소 루트에서 `bash scripts/smoke.sh` 실행. Docker, curl, Python 3 필요 |
+
+PR과 `main` 푸시마다 GitHub Actions가 백엔드 `verify`와 프런트 `build`를 실행합니다.
 
 스모크 검사는 MySQL 준비 상태, 백엔드 Actuator, Vue 화면 응답, Vue 개발 서버를 통한 API 프록시를 확인합니다.
 

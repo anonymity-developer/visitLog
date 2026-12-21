@@ -22,7 +22,8 @@
 
 | 목적 | 명령 |
 | --- | --- |
-| 백엔드 빌드·테스트 | `cd backend && ./mvnw verify` |
+| 백엔드 빌드·테스트 (`*IT`는 Docker 필요) | `cd backend && ./mvnw verify` |
+| 백엔드 H2 테스트만 (Docker 불필요) | `cd backend && ./mvnw test` |
 | 프런트 타입 검사·빌드 | `cd frontend && npm ci && npm run build` |
 | 프런트 개발 서버 | `cd frontend && npm run dev` |
 | DB만 실행 | `docker compose up -d --wait mysql` |
