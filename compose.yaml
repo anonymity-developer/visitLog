@@ -29,6 +29,7 @@ services:
       SPRING_DATASOURCE_USERNAME: visitlog
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Copy .env.example to .env}
       VISITLOG_STORAGE_DIR: /data/photos
+      VISITLOG_STORAGE_CLEANUP_ENABLED: ${VISITLOG_STORAGE_CLEANUP_ENABLED:-true}
     volumes:
       - photo-data:/data/photos
     ports:

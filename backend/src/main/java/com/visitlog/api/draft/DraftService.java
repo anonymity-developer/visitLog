@@ -46,8 +46,6 @@ public class DraftService {
 
     static final String OPEN = "OPEN";
     static final String CONFIRMED = "CONFIRMED";
-    private static final int COMPANION_MAX = 100;
-    private static final int NOTE_MAX = 1000;
     private static final int MOVE_MAX = 100;
     private static final String COLUMNS =
             "id, batch_id, version, status, local_date, local_time, place_id, companion, note";
@@ -243,8 +241,8 @@ public class DraftService {
         }
         LocalDate localDate = Inputs.parseDate(request.localDate(), "localDate");
         LocalTime localTime = Inputs.parseTime(request.localTime(), "localTime");
-        String companion = Inputs.optionalText(request.companion(), COMPANION_MAX, "companion");
-        String note = Inputs.optionalText(request.note(), NOTE_MAX, "note");
+        String companion = Inputs.optionalText(request.companion(), Inputs.COMPANION_MAX, "companion");
+        String note = Inputs.optionalText(request.note(), Inputs.NOTE_MAX, "note");
         int version = request.version();
 
         tx.executeWithoutResult(status -> {
@@ -298,9 +296,6 @@ public class DraftService {
                 }
                 if (draft.version() != version) {
                     throw ApiException.versionConflict();
-                }
-                if (draft.localDate() == null) {
-                    throw ApiException.validation("방문 날짜(localDate)를 입력해야 확정할 수 있습니다.");
                 }
                 if (photoCount(draftId) == 0) {
                     throw ApiException.validation("사진이 1장 이상 있어야 확정할 수 있습니다.");
@@ -363,7 +358,8 @@ public class DraftService {
             if (e instanceof DuplicateKeyException) {
                 throw ApiException.versionConflict("사진이 이미 다른 방문에 확정되었습니다.");
             }
-            throw ApiException.versionConflict();
+            // The winner's visit may already have been deleted together with this draft.
+            throw findDraft(user.id(), draftId).isEmpty() ? ApiException.notFound() : ApiException.versionConflict();
         }
         return new ConfirmResult(visits.get(user.id(), Objects.requireNonNull(visitId)), true);
     }
@@ -371,8 +367,8 @@ public class DraftService {
     // ---------------------------------------------------------------- helpers
 
     private VisitDto existingVisit(long userId, long draftId) {
-        return visits.findBySourceDraft(userId, draftId)
-                .orElseThrow(() -> new IllegalStateException("Confirmed draft without visit"));
+        // Deleting a visit removes its draft too; a delete between the two reads means both are gone.
+        return visits.findBySourceDraft(userId, draftId).orElseThrow(ApiException::notFound);
     }
 
     private ApiException conflictFor(long userId, long draftId) {
@@ -431,22 +427,22 @@ public class DraftService {
         Map<Long, List<PhotoDto>> photosByDraft = photos.byDraftIds(userId, draftIds);
         Map<Long, PlaceDto> placeById = places.findOwned(userId,
                 rows.stream().map(DraftRow::placeId).filter(Objects::nonNull).distinct().toList());
-        Map<Long, Long> visitByDraft = new HashMap<>();
-        record VisitLink(long draftId, long visitId) {
-        }
-        jdbc.sql("SELECT source_draft_id, id FROM visit WHERE user_id = :u AND source_draft_id IN (:ids)")
-                .param("u", userId)
-                .param("ids", draftIds)
-                .query((rs, n) -> new VisitLink(rs.getLong("source_draft_id"), rs.getLong("id")))
-                .list()
-                .forEach(link -> visitByDraft.put(link.draftId(), link.visitId()));
+        Map<Long, VisitDto> visitByDraft = visits.bySourceDrafts(userId, draftIds);
         return rows.stream()
-                .map(row -> new DraftDto(row.id(), row.batchId(), row.version(), row.status(),
-                        Inputs.formatDate(row.localDate()), Inputs.formatTime(row.localTime()),
-                        row.placeId() == null ? null : placeById.get(row.placeId()),
-                        row.companion(), row.note(),
-                        photosByDraft.getOrDefault(row.id(), List.of()),
-                        visitByDraft.get(row.id())))
+                .map(row -> {
+                    List<PhotoDto> draftPhotos = photosByDraft.getOrDefault(row.id(), List.of());
+                    VisitDto visit = visitByDraft.get(row.id());
+                    if (visit != null) {
+                        // A confirmed draft shows the visit's current values, which can be edited after confirmation.
+                        return new DraftDto(row.id(), row.batchId(), row.version(), row.status(), visit.localDate(),
+                                visit.localTime(), visit.place(), visit.companion(), visit.note(), draftPhotos,
+                                visit.id());
+                    }
+                    return new DraftDto(row.id(), row.batchId(), row.version(), row.status(),
+                            Inputs.formatDate(row.localDate()), Inputs.formatTime(row.localTime()),
+                            row.placeId() == null ? null : placeById.get(row.placeId()),
+                            row.companion(), row.note(), draftPhotos, null);
+                })
                 .toList();
     }
 }

@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
-/** Runs every {@link MigrationTest} check (V1/V2 on an empty schema, constraints) against MySQL 8.4. */
+/** Runs every {@link MigrationTest} check (empty schema, V2 upgrade, constraints) against MySQL 8.4. */
 @Import(MySqlContainerConfig.class)
 class MySqlMigrationIT extends MigrationTest {
 

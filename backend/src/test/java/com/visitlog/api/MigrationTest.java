@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 
+import javax.sql.DataSource;
+
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationState;
 import org.junit.jupiter.api.Test;
@@ -17,23 +19,53 @@ import org.springframework.dao.DuplicateKeyException;
 
 import com.visitlog.api.common.Db;
 
-/** V1/V2 apply cleanly and the unique constraints that back idempotency hold at the DB level. */
+/** Migrations apply cleanly to an empty and to a V2 database, and the unique constraints that back idempotency hold at the DB level. */
 class MigrationTest extends ApiTestSupport {
 
     @Autowired
     Flyway flyway;
+    @Autowired
+    DataSource dataSource;
 
     @Test
-    void appliesV1AndV2() {
+    void appliesEveryMigrationToAnEmptyDatabase() {
         // Read history through the Flyway API so the check does not depend on how H2 cases the history table.
         List<String> versions = Arrays.stream(flyway.info().applied())
                 .filter(info -> info.getState() == MigrationState.SUCCESS)
                 .map(info -> info.getVersion().getVersion())
                 .toList();
-        assertThat(versions).containsExactly("1", "2");
+        assertThat(versions).containsExactly("1", "2", "3");
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.sql("SELECT handle FROM app_user ORDER BY id").query(String.class).list())
                 .containsExactly("demo-a", "demo-b");
+    }
+
+    @Test
+    void v3KeepsVisitsConfirmedBeforeTheUpgrade() {
+        var config = Flyway.configure().dataSource(dataSource).cleanDisabled(false);
+        config.load().clean();
+        try {
+            config.target("2").load().migrate();
+            LocalDateTime now = LocalDateTime.of(2026, 1, 1, 0, 0);
+            long batch = Db.insert(jdbc.sql("""
+                            INSERT INTO upload_batch (user_id, idempotency_key, request_hash, status, created_at)
+                            VALUES (1, 'v2', :h, 'READY', :now)
+                            """).param("h", "0".repeat(64)).param("now", now));
+            long visit = insertVisit(insertDraft(batch, now), now);
+            assertThatThrownBy(() -> jdbc.sql("UPDATE visit SET local_date = NULL").update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
+
+            config.target("latest").load().migrate();
+
+            assertThat(jdbc.sql("SELECT version FROM visit WHERE id = :id").param("id", visit)
+                    .query(Integer.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT local_date FROM visit WHERE id = :id").param("id", visit)
+                    .query(LocalDate.class).single()).isEqualTo(LocalDate.of(2026, 1, 1));
+            assertThat(jdbc.sql("UPDATE visit SET local_date = NULL").update()).isEqualTo(1);
+        } finally {
+            // Other test classes share this database: always leave it fully migrated.
+            config.target("latest").load().migrate();
+        }
     }
 
     @Test

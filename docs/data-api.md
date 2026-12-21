@@ -10,7 +10,7 @@
 | VisitDraft | id, batchId, version, proposedLocalDate, proposedLocalTime, status, 편집 값 |
 | DraftPhoto | draftId, photoId. 미확정 사진은 한 초안에만 배정 |
 | PlaceCandidate | draftId, providerPlaceId, 표시 이름, 거리, 근거, 후보 순위. 저장 가능한 필드는 제공처 검증 후 결정 |
-| Visit | id, userId, sourceDraftId, placeId, customPlaceName, localDate, localTime, companion, note, rating. sourceDraftId에 유니크 제약 |
+| Visit | id, userId, sourceDraftId, version, placeId, customPlaceName, nullable localDate, localTime, companion, note, rating. sourceDraftId에 유니크 제약 |
 | VisitPhoto | visitId, photoId, displayOrder. 같은 원본 사진을 두 번 확정하지 않도록 photoId에 유니크 제약 |
 | Place | 내부 id, provider와 providerPlaceId, 위치. 직접 입력 장소는 사용자가 캡처한 이름과 선택한 핀을 기반으로 저장 |
 
@@ -32,11 +32,11 @@
 | `PATCH /api/v1/uploads/{batchId}/drafts` | 묶음 병합·분리·사진 이동. 변경 대상별 version으로 동시 편집 검증 |
 | `PATCH /api/v1/drafts/{draftId}` | 날짜·장소·메모 등 편집, version으로 동시 편집 검증 |
 | `POST /api/v1/drafts/{draftId}/confirm` | 검토한 version으로 확정. 최초 성공은 `201`, 재요청은 기존 Visit와 `200` |
-| `GET /api/v1/visits` | `from`, `to`, `placeId`, `q`, `cursor`, `includeUnknownDate`로 조회 |
+| `GET /api/v1/visits` | `from`, `to`, `placeId`, `q`, `cursor`로 조회. 날짜 미상은 기간을 지정하지 않았을 때만 포함 |
 | `GET /api/v1/visits/map` | `from`, `to`, 선택 영역 `bounds`에 맞는 장소별 핀과 방문 수 |
 | `GET /api/v1/visits/{visitId}` | 방문 상세 |
-| `PATCH /api/v1/visits/{visitId}` | 날짜·장소·동행인·메모·별점 수정 |
-| `DELETE /api/v1/visits/{visitId}` | `204`. 방문 참조를 제거하고 연결이 없는 원본의 삭제를 예약 |
+| `PATCH /api/v1/visits/{visitId}` | version과 함께 날짜·장소·동행인·메모 수정. 별점은 후속 |
+| `DELETE /api/v1/visits/{visitId}?version=` | `204`. 방문, 원본 초안, 사진을 함께 삭제 |
 | `GET /api/v1/photos/{photoId}/thumbnail` | 사용자 소유권 확인 뒤 썸네일 반환 |
 
 ## 오류와 제한
@@ -62,9 +62,9 @@ Photo      { id, fileName, width, height, thumbnailUrl }
 Place      { id, name, latitude|null, longitude|null }
 Draft      { id, batchId, version, status: "OPEN"|"CONFIRMED", localDate|null, localTime|null,
              place: Place|null, companion|null, note|null, photos: Photo[], visitId|null }
-Visit      { id, localDate, localTime|null, place: Place|null, companion|null, note|null,
+Visit      { id, version, localDate|null, localTime|null, place: Place|null, companion|null, note|null,
              photos: Photo[], sourceDraftId }
-MapPin     { place: Place, visitCount, visits: [{ id, localDate, localTime|null, coverThumbnailUrl|null }] }
+MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|null, coverThumbnailUrl|null }] }
 ```
 
 ### 엔드포인트
@@ -78,13 +78,25 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate, localTime|null,
 | `POST /api/v1/uploads/{batchId}/drafts/move` | `{photoIds: [..], targetDraftId, targetVersion}` | `200 Draft[]`(배치의 전체 초안). 사진은 같은 배치의 OPEN 초안에서만 이동. 원본·대상 초안의 version을 1 올림. 대상 version 불일치 `409 VERSION_CONFLICT` |
 | `PATCH /api/v1/drafts/{draftId}` | `{version, localDate, localTime, placeId, companion, note}` (편집 가능 필드 전체를 보냄, null은 비움) | `200 Draft` version+1 |
 | `DELETE /api/v1/drafts/{draftId}` | | `204`. 사진이 없는 OPEN 초안만. 사진이 있으면 `400` |
-| `POST /api/v1/drafts/{draftId}/confirm` | `{version}` | 최초 `201 Visit`, 이미 확정된 초안이면 version과 상관없이 `200`과 기존 Visit. 조건: 사진 1장 이상, `localDate` 있음(장소는 미정 가능) |
+| `POST /api/v1/drafts/{draftId}/confirm` | `{version}` | 최초 `201 Visit`, 이미 확정된 초안이면 version과 상관없이 `200`과 기존 Visit. 조건: 사진 1장 이상(날짜와 장소는 비워 둘 수 있음). 방문이 삭제된 초안은 `404` |
 | `GET /api/v1/places` | | 내 `Place[]` 이름순 |
 | `POST /api/v1/places` | `{name(1~100자), latitude, longitude}` 좌표는 둘 다 있거나 둘 다 null, 범위 검사 | `201 Place` |
-| `GET /api/v1/visits` | `from`, `to`(선택, 포함 범위), `placeId`(선택) | `Visit[]` `localDate` 오름차순, 같은 날 `localTime` 오름차순(null은 마지막), id |
+| `GET /api/v1/visits` | `from`, `to`(선택, 포함 범위), `placeId`(선택) | `Visit[]` `localDate` 오름차순(null은 마지막), 같은 날 `localTime` 오름차순(null은 마지막), id |
 | `GET /api/v1/visits/map` | `from`, `to`(선택) | `MapPin[]`. 좌표 있는 장소만, 기간 내 방문이 있는 장소만. 핀은 placeId 기준으로 묶음 |
 | `GET /api/v1/visits/{visitId}` | | `Visit` |
+| `PATCH /api/v1/visits/{visitId}` | `{version, localDate, localTime, placeId, companion, note}` (편집 가능 필드 전체를 보냄, null은 비움) | `200 Visit` version+1. version 불일치 `409 VERSION_CONFLICT` |
+| `DELETE /api/v1/visits/{visitId}?version=n` | version 필수 | `204`. version 불일치 `409 VERSION_CONFLICT`, 이미 삭제됐으면 `404` |
 | `GET /api/v1/photos/{photoId}/thumbnail` | | `image/jpeg`, 긴 변 480px, EXIF 없음 |
+
+### 방문 수정·삭제 계약
+
+스키마는 `V3__visit_edit_delete.sql`이다. `visit.version`(기존 행은 0)을 추가하고 `visit.local_date`를 nullable로 바꾼다.
+
+- **날짜 미상.** `localDate`가 null인 방문이다. `from`과 `to`가 모두 없으면 목록과 지도에 포함하고(각 목록의 마지막), 하나라도 있으면 둘 다에서 제외한다. 날짜가 없어도 `localTime`은 그대로 저장한다.
+- **삭제 범위.** 한 트랜잭션에서 방문, 원본 초안, 사진 행과 연결을 삭제하고 커밋 뒤 원본·썸네일 파일을 지운다. 복구할 수 없다. 장소는 남긴다.
+- **업로드 배치.** 삭제 후에도 남긴다. 같은 멱등 키로 같은 파일을 다시 보내면 사진을 되살리지 않고 `200`과 남아 있는 사진·초안(없으면 빈 배열)을 돌려준다.
+- **확정된 초안.** `CONFIRMED` 초안 응답의 날짜·시각·장소·동행인·메모는 연결된 방문의 현재 값이다.
+- **고아 파일 정리.** 1시간마다 저장소를 훑어 `photo` 행이 없고 마지막 수정이 24시간 지난 파일을 지운다. 앱이 만든 이름 형식(`{userId}/{uuid}.jpg|png`, `{userId}/{uuid}_thumb.jpg`)만 대상이다. `photo` 테이블이 비어 있는데 지울 파일이 있으면 DB 연결 오류일 수 있어 건너뛰고 경고를 남긴다. 설정은 `visitlog.storage.cleanup.enabled`, `interval`, `grace`다. 같은 저장소를 다른 DB로 실행하면 원래 DB의 사진을 지울 수 있어 기본은 꺼 두고, DB와 볼륨이 짝지어진 Compose에서만 켠다(`VISITLOG_STORAGE_CLEANUP_ENABLED`).
 
 ### 업로드 검증
 
