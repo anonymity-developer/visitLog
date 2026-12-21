@@ -357,6 +357,7 @@ textarea:disabled {
   color: #fff;
 }
 
+.badge[data-status="REVIEW"],
 .badge[data-status="DIRTY"] {
   background: var(--warn-bg);
   color: var(--warn);
@@ -772,6 +773,54 @@ textarea:disabled {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.875rem;
+}
+
+.evidence {
+  margin-top: 0.875rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--soft);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.evidence[data-kind="REVIEW"] {
+  background: var(--warn-bg);
+}
+
+.evidence h3 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.evidence p,
+.evidence dl {
+  margin: 0.25rem 0 0;
+}
+
+.evidence dl > div {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 0.5rem;
+}
+
+.evidence dt {
+  color: var(--muted);
+}
+
+.evidence dd {
+  margin: 0;
+}
+
+.evidence-notes {
+  margin: 0.375rem 0 0;
+  padding-left: 1.125rem;
+}
+
+.evidence-notes:empty {
+  display: none;
 }
 
 .draft-empty {

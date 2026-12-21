@@ -58,10 +58,14 @@
 ### 객체
 
 ```text
-Photo      { id, fileName, width, height, thumbnailUrl }
+Photo      { id, fileName, width, height, thumbnailUrl,
+             takenAt|null ("YYYY-MM-DDTHH:mm:ss"), takenOffset|null ("+09:00"), hasGps }
 Place      { id, name, latitude|null, longitude|null }
 Draft      { id, batchId, version, status: "OPEN"|"CONFIRMED", localDate|null, localTime|null,
-             place: Place|null, companion|null, note|null, photos: Photo[], visitId|null }
+             place: Place|null, companion|null, note|null, photos: Photo[], visitId|null,
+             grouping: Grouping|null }
+Grouping   { kind: "AUTO"|"REVIEW", reviewReason: "NO_GPS"|"NO_TIME"|null, gapLimitMinutes, radiusLimitMeters,
+             firstTakenAt|null, lastTakenAt|null, longestGapMinutes|null, radiusMeters|null, edited }
 Visit      { id, version, localDate|null, localTime|null, place: Place|null, companion|null, note|null,
              photos: Photo[], sourceDraftId }
 MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|null, coverThumbnailUrl|null }] }
@@ -71,7 +75,7 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 
 | 메서드·경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 받은 사진 전부를 초안 1개에 넣는다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
+| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 받은 사진은 아래 자동 묶음 계약에 따라 초안 1개 이상으로 나눈다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
 | `GET /api/v1/uploads/{batchId}` | | `{batchId, status: "READY", photoCount, draftCount, openDraftCount, createdAt}` |
 | `GET /api/v1/uploads/{batchId}/drafts` | | `Draft[]` id 오름차순 |
 | `POST /api/v1/uploads/{batchId}/drafts` | `{}` | `201 Draft` 빈 초안 |
@@ -98,11 +102,38 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 - **확정된 초안.** `CONFIRMED` 초안 응답의 날짜·시각·장소·동행인·메모는 연결된 방문의 현재 값이다.
 - **고아 파일 정리.** 1시간마다 저장소를 훑어 `photo` 행이 없고 마지막 수정이 24시간 지난 파일을 지운다. 앱이 만든 이름 형식(`{userId}/{uuid}.jpg|png`, `{userId}/{uuid}_thumb.jpg`)만 대상이다. `photo` 테이블이 비어 있는데 지울 파일이 있으면 DB 연결 오류일 수 있어 건너뛰고 경고를 남긴다. 설정은 `visitlog.storage.cleanup.enabled`, `interval`, `grace`다. 같은 저장소를 다른 DB로 실행하면 원래 DB의 사진을 지울 수 있어 기본은 꺼 두고, DB와 볼륨이 짝지어진 Compose에서만 켠다(`VISITLOG_STORAGE_CLEANUP_ENABLED`).
 
+### 자동 묶음 계약
+
+스키마는 `V4__photo_metadata_grouping.sql`이다. `photo`에 촬영 시각·오프셋·좌표를, `visit_draft`에 묶음 종류와 당시 기준을 추가한다. 기존 초안은 `MANUAL`이고 기존 사진은 다시 분석하지 않는다. 업로드 요청 안에서 동기로 처리하므로 배치 상태는 계속 `READY`다.
+
+**EXIF.** JPEG만 읽는다. 값이 없거나 잘못되면 누락으로 처리하고 업로드는 거부하지 않는다.
+
+- 촬영 시각은 `DateTimeOriginal`만 쓴다. 수정 시각, 업로드 시각, GPS 시각으로 대신하지 않는다. 형식이 잘못됐거나 1900~2100년을 벗어나면 누락이다.
+- `takenAt`은 카메라에 기록된 현지 시각이고 시간대를 변환하지 않는다. 오프셋을 모르면 `takenOffset`이 null이다.
+- 좌표 (0, 0)과 범위를 벗어난 좌표는 누락이다. 좌표는 응답에 넣지 않고 `hasGps`만 보낸다.
+
+**묶음 규칙.** 시각과 좌표가 모두 있는 사진만 자동으로 묶는다.
+
+- 시각이 있는 사진 전체에 오프셋이 있으면 실제 시점순, 하나라도 없으면 현지 시각순으로 정렬한다.
+- 직전 사진과 45분 이하, 120m 이하이고, 묶음의 평균 좌표에서 모든 사진까지 120m 이하이면 같은 묶음이다(경계 포함).
+- 기준은 `visitlog.grouping.max-gap`(분 단위), `visitlog.grouping.max-radius-meters`이며 환경 변수 `VISITLOG_GROUPING_MAX_GAP`, `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾼다. 새 업로드에만 적용한다.
+
+| 초안 | 담는 사진 | 제안 값 |
+| --- | --- | --- |
+| `AUTO` | 같은 묶음 | 첫 사진의 날짜와 시각. 자정을 넘겨도 첫 사진 날짜 |
+| `REVIEW` / `NO_GPS` | 시각은 있고 좌표가 없는 사진. 촬영 날짜마다 1개 | 날짜만. 같은 방문이라는 뜻이 아님 |
+| `REVIEW` / `NO_TIME` | 시각이 없는 사진(PNG 포함). 배치당 1개 | 없음 |
+| `MANUAL` | 사용자가 만든 초안, V4 이전 초안 | 없음. 응답의 `grouping`은 null |
+
+`draftIds`와 초안 목록은 `AUTO`(시간순), `NO_GPS`(날짜순), `NO_TIME` 순서다.
+
+**근거.** `gapLimitMinutes`와 `radiusLimitMeters`는 묶을 당시의 기준이다. 나머지 수치는 현재 초안에 있는 사진으로, 묶을 때와 같은 시각 비교 방식을 써서 계산하고 올림한다. `longestGapMinutes`와 `radiusMeters`는 `AUTO`에만 있다. 사진이 들어오거나 나가면 `edited`가 true가 된다. 이때 제안된 날짜와 시각은 바꾸지 않는다. 같은 멱등 키의 재전송은 다시 묶지 않으므로 사용자가 고친 값이 유지된다.
+
 ### 업로드 검증
 
 - 형식은 JPEG·PNG. 확장자나 Content-Type이 아니라 파일 시그니처와 실제 디코딩으로 판단한다. 실패 코드는 `UNSUPPORTED_TYPE`(시그니처 불일치), `DECODE_FAILED`(디코딩 실패), `EMPTY_FILE`.
 - 장당 10MB, multipart 요청 전체 60MB(헤더 포함), 21장 이상은 `400`. 한도 초과 요청은 `413 PAYLOAD_TOO_LARGE`. 프런트는 한도를 넘는 선택을 전송 전에 막는다.
-- 디코딩은 썸네일 크기에 맞춰 서브샘플링하고, 4천만 화소를 넘는 이미지는 `DECODE_FAILED`로 거부한다. EXIF 회전값 반영은 2단계에서 EXIF 추출과 함께 처리한다.
+- 디코딩은 썸네일 크기에 맞춰 서브샘플링하고, 4천만 화소를 넘는 이미지는 `DECODE_FAILED`로 거부한다. 썸네일과 `width`·`height`에는 EXIF 회전값을 반영한다(V4 이전에 올린 사진은 그대로).
 - 원본은 `visitlog.storage.dir`(기본 `./.data/photos`) 아래 사용자별 디렉터리에 무작위 키로 저장한다. 원래 파일 이름은 DB와 응답에만 두고 로그에 남기지 않는다.
 - DB 기록이 실패하면 저장한 파일을 지운다.
 

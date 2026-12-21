@@ -1,0 +1,43 @@
+# Synthetic labels. north/east: meters from the trip origin (35.1587, 129.1604), empty = no GPS. time empty = no DateTimeOriginal.
+# trip = one upload. visit = the true visit, unique within the trip. Invented data, not taken from real people or photos.
+trip,photo,visit,time,offset,north,east,orientation
+two-days-revisit,cafe-1,cafe-day1,2026:05:01 10:00:00,+09:00,0,0,1
+two-days-revisit,cafe-2,cafe-day1,2026:05:01 10:12:00,+09:00,18,-9,1
+two-days-revisit,cafe-3,cafe-day1,2026:05:01 10:41:00,+09:00,-12,14,1
+two-days-revisit,lunch-1,lunch,2026:05:01 12:20:00,+09:00,820,310,1
+two-days-revisit,lunch-2,lunch,2026:05:01 12:48:00,+09:00,834,298,1
+two-days-revisit,cafe-4,cafe-evening,2026:05:01 18:30:00,+09:00,6,-4,1
+two-days-revisit,cafe-5,cafe-evening,2026:05:01 18:52:00,+09:00,-8,3,1
+two-days-revisit,cafe-6,cafe-day2,2026:05:02 09:30:00,+09:00,11,7,1
+two-days-revisit,cafe-7,cafe-day2,2026:05:02 09:55:00,+09:00,2,-13,1
+gps-missing,market-1,market,2026:05:03 11:00:00,+09:00,0,0,1
+gps-missing,market-2,market,2026:05:03 11:08:00,+09:00,,,1
+gps-missing,market-3,market,2026:05:03 11:15:00,+09:00,35,20,1
+gps-missing,indoor-1,exhibition,2026:05:03 14:00:00,+09:00,,,1
+gps-missing,indoor-2,exhibition,2026:05:03 14:20:00,+09:00,,,1
+date-missing,temple-1,temple,2026:05:04 09:00:00,,0,0,1
+date-missing,temple-2,temple,,,15,5,1
+date-missing,temple-3,temple,2026:05:04 09:20:00,,40,-10,1
+date-missing,edited-1,unknown-stop,,,,,1
+midnight,bar-1,bar,2026:05:05 23:35:00,+09:00,0,0,1
+midnight,bar-2,bar,2026:05:05 23:58:00,+09:00,9,4,1
+midnight,bar-3,bar,2026:05:06 00:21:00,+09:00,-6,11,1
+midnight,stall-1,street-stall,2026:05:06 00:40:00,+09:00,410,-160,1
+midnight,stall-2,street-stall,2026:05:06 00:47:00,+09:00,402,-151,1
+portrait,dish-1,restaurant,2026:05:07 13:00:00,+09:00,0,0,6
+portrait,dish-2,restaurant,2026:05:07 13:10:00,+09:00,5,5,1
+portrait,dish-3,restaurant,2026:05:07 13:25:00,+09:00,-7,3,8
+portrait,view-1,viewpoint,2026:05:07 15:00:00,+09:00,1500,600,3
+portrait,view-2,viewpoint,2026:05:07 15:04:00,+09:00,1511,590,6
+adjacent-shops,books-1,bookshop,2026:05:08 15:00:00,+09:00,0,0,1
+adjacent-shops,books-2,bookshop,2026:05:08 15:10:00,+09:00,6,2,1
+adjacent-shops,dessert-1,dessert-shop,2026:05:08 15:25:00,+09:00,38,12,1
+adjacent-shops,dessert-2,dessert-shop,2026:05:08 15:40:00,+09:00,41,9,1
+long-stay,museum-1,museum,2026:05:09 10:00:00,+09:00,0,0,1
+long-stay,museum-2,museum,2026:05:09 10:20:00,+09:00,30,12,1
+long-stay,museum-3,museum,2026:05:09 11:30:00,+09:00,44,-8,1
+long-stay,museum-4,museum,2026:05:09 11:42:00,+09:00,25,16,1
+large-park,park-1,park,2026:05:10 16:00:00,+09:00,0,0,1
+large-park,park-2,park,2026:05:10 16:10:00,+09:00,90,40,1
+large-park,park-3,park,2026:05:10 16:22:00,+09:00,310,120,1
+large-park,park-4,park,2026:05:10 16:30:00,+09:00,350,160,1

@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.visitlog.api.analysis.PhotoMetadata;
+import com.visitlog.api.analysis.VisitGrouper;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Db;
@@ -28,6 +30,7 @@ import com.visitlog.api.common.Inputs;
 import com.visitlog.api.draft.DraftDtos.ConfirmDraftRequest;
 import com.visitlog.api.draft.DraftDtos.ConfirmResult;
 import com.visitlog.api.draft.DraftDtos.DraftDto;
+import com.visitlog.api.draft.DraftDtos.GroupingDto;
 import com.visitlog.api.draft.DraftDtos.MovePhotosRequest;
 import com.visitlog.api.draft.DraftDtos.UpdateDraftRequest;
 import com.visitlog.api.photo.PhotoDto;
@@ -48,31 +51,37 @@ public class DraftService {
     static final String CONFIRMED = "CONFIRMED";
     private static final int MOVE_MAX = 100;
     private static final String COLUMNS =
-            "id, batch_id, version, status, local_date, local_time, place_id, companion, note";
+            "id, batch_id, version, status, local_date, local_time, place_id, companion, note, "
+                    + "group_kind, review_reason, group_gap_minutes, group_radius_meters, group_edited";
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final PhotoQueries photos;
     private final PlaceService places;
     private final VisitService visits;
+    private final VisitGrouper grouper;
 
     public DraftService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
-                        PlaceService places, VisitService visits) {
+                        PlaceService places, VisitService visits, VisitGrouper grouper) {
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactionManager);
         this.photos = photos;
         this.places = places;
         this.visits = visits;
+        this.grouper = grouper;
     }
 
     record DraftRow(long id, long batchId, int version, String status, LocalDate localDate, LocalTime localTime,
-                    Long placeId, String companion, String note) {
+                    Long placeId, String companion, String note, VisitGrouper.Kind groupKind, String reviewReason,
+                    int gapMinutes, int radiusMeters, boolean groupEdited) {
 
         static DraftRow map(ResultSet rs, int rowNum) throws SQLException {
             return new DraftRow(rs.getLong("id"), rs.getLong("batch_id"), rs.getInt("version"),
                     rs.getString("status"), rs.getObject("local_date", LocalDate.class),
                     rs.getObject("local_time", LocalTime.class), rs.getObject("place_id", Long.class),
-                    rs.getString("companion"), rs.getString("note"));
+                    rs.getString("companion"), rs.getString("note"),
+                    VisitGrouper.Kind.valueOf(rs.getString("group_kind")), rs.getString("review_reason"),
+                    rs.getInt("group_gap_minutes"), rs.getInt("group_radius_meters"), rs.getBoolean("group_edited"));
         }
 
         boolean confirmed() {
@@ -188,10 +197,12 @@ public class DraftService {
             Set<Long> involved = new TreeSet<>();
             involved.add(targetId);
             locations.forEach(l -> involved.add(l.draftId()));
+            boolean anyMoved = locations.stream().anyMatch(l -> l.draftId() != targetId);
             LocalDateTime now = Inputs.nowUtc();
             for (long draftId : involved) {
                 boolean isTarget = draftId == targetId;
                 int updated = jdbc.sql("UPDATE visit_draft SET version = version + 1, updated_at = :now "
+                                + (anyMoved ? ", group_edited = TRUE " : "")
                                 + "WHERE id = :id AND user_id = :u AND status = 'OPEN'"
                                 + (isTarget ? " AND version = :v" : ""))
                         .param("now", now)
@@ -428,21 +439,37 @@ public class DraftService {
         Map<Long, PlaceDto> placeById = places.findOwned(userId,
                 rows.stream().map(DraftRow::placeId).filter(Objects::nonNull).distinct().toList());
         Map<Long, VisitDto> visitByDraft = visits.bySourceDrafts(userId, draftIds);
+        Map<Long, List<PhotoMetadata>> metadataByDraft = photos.metadataByDraftIds(userId, draftIds);
+        // Callers pass drafts of a single batch.
+        boolean instants = !photos.hasUnknownOffset(userId, rows.get(0).batchId());
         return rows.stream()
                 .map(row -> {
+                    GroupingDto grouping = grouping(row, metadataByDraft.getOrDefault(row.id(), List.of()),
+                            instants);
                     List<PhotoDto> draftPhotos = photosByDraft.getOrDefault(row.id(), List.of());
                     VisitDto visit = visitByDraft.get(row.id());
                     if (visit != null) {
                         // A confirmed draft shows the visit's current values, which can be edited after confirmation.
                         return new DraftDto(row.id(), row.batchId(), row.version(), row.status(), visit.localDate(),
                                 visit.localTime(), visit.place(), visit.companion(), visit.note(), draftPhotos,
-                                visit.id());
+                                visit.id(), grouping);
                     }
                     return new DraftDto(row.id(), row.batchId(), row.version(), row.status(),
                             Inputs.formatDate(row.localDate()), Inputs.formatTime(row.localTime()),
                             row.placeId() == null ? null : placeById.get(row.placeId()),
-                            row.companion(), row.note(), draftPhotos, null);
+                            row.companion(), row.note(), draftPhotos, null, grouping);
                 })
                 .toList();
+    }
+
+    /** null for drafts the user created (and those from before automatic grouping). */
+    private GroupingDto grouping(DraftRow row, List<PhotoMetadata> metadata, boolean instants) {
+        if (row.groupKind() == VisitGrouper.Kind.MANUAL) {
+            return null;
+        }
+        VisitGrouper.Evidence evidence = grouper.evidence(row.groupKind(), metadata, instants);
+        return new GroupingDto(row.groupKind().name(), row.reviewReason(), row.gapMinutes(), row.radiusMeters(),
+                PhotoDto.formatTakenAt(evidence.firstTakenAt()), PhotoDto.formatTakenAt(evidence.lastTakenAt()),
+                evidence.longestGapMinutes(), evidence.radiusMeters(), row.groupEdited());
     }
 }

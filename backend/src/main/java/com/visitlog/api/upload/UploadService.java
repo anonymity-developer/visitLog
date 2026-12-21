@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Types;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -18,6 +20,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.visitlog.api.analysis.PhotoMetadata;
+import com.visitlog.api.analysis.VisitGrouper;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Db;
@@ -31,8 +35,8 @@ import com.visitlog.api.upload.UploadDtos.UploadResponse;
 import com.visitlog.api.upload.UploadDtos.UploadResult;
 
 /**
- * Phase 1 upload: validates each file, stores originals and thumbnails, then records the batch,
- * photos and a single OPEN draft containing every accepted photo in one transaction.
+ * Synchronous upload: validates each file, stores originals and thumbnails, then records the batch,
+ * photos and the OPEN drafts proposed by {@link VisitGrouper} in one transaction.
  * File writes happen outside the transaction and are removed if the DB write fails.
  */
 @Service
@@ -50,14 +54,16 @@ public class UploadService {
     private final ImageInspector inspector;
     private final PhotoStorage storage;
     private final PhotoQueries photos;
+    private final VisitGrouper grouper;
 
     public UploadService(JdbcClient jdbc, PlatformTransactionManager transactionManager, ImageInspector inspector,
-                         PhotoStorage storage, PhotoQueries photos) {
+                         PhotoStorage storage, PhotoQueries photos, VisitGrouper grouper) {
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactionManager);
         this.inspector = inspector;
         this.storage = storage;
         this.photos = photos;
+        this.grouper = grouper;
     }
 
     private record BatchRow(long id, String requestHash, String status, LocalDateTime createdAt) {
@@ -67,6 +73,9 @@ public class UploadService {
     }
 
     private record StoredFile(AcceptedFile file, String storageKey, String thumbnailKey) {
+    }
+
+    private record SavedPhoto(long id, PhotoMetadata metadata) {
     }
 
     public UploadResult upload(CurrentUser user, String idempotencyKey, List<MultipartFile> files) {
@@ -151,21 +160,19 @@ public class UploadService {
                 .param("h", requestHash)
                 .param("s", STATUS_READY)
                 .param("now", now));
-        long draftId = Db.insert(jdbc.sql("""
-                        INSERT INTO visit_draft (user_id, batch_id, version, status, created_at, updated_at)
-                        VALUES (:u, :b, 0, 'OPEN', :now, :now)
-                        """)
-                .param("u", userId)
-                .param("b", batchId)
-                .param("now", now));
         List<PhotoDto> acceptedPhotos = new ArrayList<>();
+        List<SavedPhoto> saved = new ArrayList<>();
         int order = 0;
         for (StoredFile file : stored) {
             ImageInspector.Inspected image = file.file().image();
+            PhotoMetadata metadata = image.metadata();
+            String offset = formatOffset(metadata.offset());
             long photoId = Db.insert(jdbc.sql("""
                             INSERT INTO photo (user_id, batch_id, storage_key, thumbnail_key, original_name, mime_type,
-                                               size_bytes, width, height, upload_order, created_at)
-                            VALUES (:u, :b, :sk, :tk, :name, :mime, :size, :w, :h, :ord, :now)
+                                               size_bytes, width, height, upload_order, taken_at, taken_offset,
+                                               latitude, longitude, created_at)
+                            VALUES (:u, :b, :sk, :tk, :name, :mime, :size, :w, :h, :ord, :taken, :offset,
+                                    :lat, :lon, :now)
                             """)
                     .param("u", userId)
                     .param("b", batchId)
@@ -177,16 +184,53 @@ public class UploadService {
                     .param("w", image.width())
                     .param("h", image.height())
                     .param("ord", order)
+                    .param("taken", metadata.takenAt(), Types.TIMESTAMP)
+                    .param("offset", offset, Types.VARCHAR)
+                    .param("lat", metadata.latitude(), Types.DECIMAL)
+                    .param("lon", metadata.longitude(), Types.DECIMAL)
                     .param("now", now));
-            jdbc.sql("INSERT INTO draft_photo (photo_id, draft_id, display_order) VALUES (:p, :d, :o)")
-                    .param("p", photoId)
-                    .param("d", draftId)
-                    .param("o", order)
-                    .update();
-            acceptedPhotos.add(PhotoDto.of(photoId, file.file().fileName(), image.width(), image.height()));
+            saved.add(new SavedPhoto(photoId, metadata));
+            acceptedPhotos.add(PhotoDto.of(photoId, file.file().fileName(), image.width(), image.height(),
+                    metadata.takenAt(), offset, metadata.hasGps()));
             order++;
         }
-        return new UploadResponse(batchId, acceptedPhotos, rejected, List.of(draftId));
+        List<Long> draftIds = new ArrayList<>();
+        for (VisitGrouper.Group<SavedPhoto> group : grouper.group(saved, SavedPhoto::metadata)) {
+            draftIds.add(insertDraft(userId, batchId, group, now));
+        }
+        return new UploadResponse(batchId, acceptedPhotos, rejected, draftIds);
+    }
+
+    private long insertDraft(long userId, long batchId, VisitGrouper.Group<SavedPhoto> group, LocalDateTime now) {
+        long draftId = Db.insert(jdbc.sql("""
+                        INSERT INTO visit_draft (user_id, batch_id, version, status, local_date, local_time, group_kind,
+                                                 review_reason, group_gap_minutes, group_radius_meters,
+                                                 created_at, updated_at)
+                        VALUES (:u, :b, 0, 'OPEN', :date, :time, :kind, :reason, :gap, :radius, :now, :now)
+                        """)
+                .param("u", userId)
+                .param("b", batchId)
+                .param("date", group.localDate(), Types.DATE)
+                .param("time", group.localTime(), Types.TIME)
+                .param("kind", group.kind().name())
+                .param("reason", group.reason() == null ? null : group.reason().name(), Types.VARCHAR)
+                .param("gap", grouper.maxGapMinutes())
+                .param("radius", grouper.maxRadiusMeters())
+                .param("now", now));
+        int order = 0;
+        for (SavedPhoto photo : group.photos()) {
+            jdbc.sql("INSERT INTO draft_photo (photo_id, draft_id, display_order) VALUES (:p, :d, :o)")
+                    .param("p", photo.id())
+                    .param("d", draftId)
+                    .param("o", order++)
+                    .update();
+        }
+        return draftId;
+    }
+
+    /** "+09:00" style; UTC is "+00:00" rather than "Z". */
+    private static String formatOffset(ZoneOffset offset) {
+        return offset == null ? null : ZoneOffset.UTC.equals(offset) ? "+00:00" : offset.getId();
     }
 
     /** Same key: identical files replay the batch (200), anything else is 409. */

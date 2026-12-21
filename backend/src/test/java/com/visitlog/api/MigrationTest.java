@@ -34,7 +34,7 @@ class MigrationTest extends ApiTestSupport {
                 .filter(info -> info.getState() == MigrationState.SUCCESS)
                 .map(info -> info.getVersion().getVersion())
                 .toList();
-        assertThat(versions).containsExactly("1", "2", "3");
+        assertThat(versions).containsExactly("1", "2", "3", "4");
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.sql("SELECT handle FROM app_user ORDER BY id").query(String.class).list())
                 .containsExactly("demo-a", "demo-b");
@@ -62,6 +62,38 @@ class MigrationTest extends ApiTestSupport {
             assertThat(jdbc.sql("SELECT local_date FROM visit WHERE id = :id").param("id", visit)
                     .query(LocalDate.class).single()).isEqualTo(LocalDate.of(2026, 1, 1));
             assertThat(jdbc.sql("UPDATE visit SET local_date = NULL").update()).isEqualTo(1);
+        } finally {
+            // Other test classes share this database: always leave it fully migrated.
+            config.target("latest").load().migrate();
+        }
+    }
+
+    @Test
+    void v4KeepsExistingDraftsAsManualAndPhotosWithoutMetadata() {
+        var config = Flyway.configure().dataSource(dataSource).cleanDisabled(false);
+        config.load().clean();
+        try {
+            config.target("3").load().migrate();
+            LocalDateTime now = LocalDateTime.of(2026, 1, 1, 0, 0);
+            long batch = Db.insert(jdbc.sql("""
+                            INSERT INTO upload_batch (user_id, idempotency_key, request_hash, status, created_at)
+                            VALUES (1, 'v3', :h, 'READY', :now)
+                            """).param("h", "0".repeat(64)).param("now", now));
+            insertDraft(batch, now);
+            jdbc.sql("UPDATE visit_draft SET local_date = '2026-01-01', version = 3").update();
+            jdbc.sql("""
+                            INSERT INTO photo (user_id, batch_id, storage_key, thumbnail_key, original_name, mime_type,
+                                               size_bytes, width, height, upload_order, created_at)
+                            VALUES (1, :b, 's', 't', 'n.jpg', 'image/jpeg', 1, 1, 1, 0, :now)
+                            """).param("b", batch).param("now", now).update();
+
+            config.target("latest").load().migrate();
+
+            assertThat(countRows("""
+                    SELECT COUNT(*) FROM visit_draft WHERE group_kind = 'MANUAL' AND review_reason IS NULL
+                    AND group_edited = FALSE AND version = 3 AND local_date = '2026-01-01'
+                    """)).isEqualTo(1);
+            assertThat(countRows("SELECT COUNT(*) FROM photo WHERE taken_at IS NULL AND latitude IS NULL")).isEqualTo(1);
         } finally {
             // Other test classes share this database: always leave it fully migrated.
             config.target("latest").load().migrate();

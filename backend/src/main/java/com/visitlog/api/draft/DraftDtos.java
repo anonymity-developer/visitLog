@@ -12,7 +12,14 @@ public final class DraftDtos {
     }
 
     public record DraftDto(long id, long batchId, int version, String status, String localDate, String localTime,
-                           PlaceDto place, String companion, String note, List<PhotoDto> photos, Long visitId) {
+                           PlaceDto place, String companion, String note, List<PhotoDto> photos, Long visitId,
+                           GroupingDto grouping) {
+    }
+
+    /** Why the draft was proposed. The limits are those used when grouping; the facts describe the current photos. */
+    public record GroupingDto(String kind, String reviewReason, int gapLimitMinutes, int radiusLimitMeters,
+                              String firstTakenAt, String lastTakenAt, Integer longestGapMinutes, Integer radiusMeters,
+                              boolean edited) {
     }
 
     public record MovePhotosRequest(List<Long> photoIds, Long targetDraftId, Integer targetVersion) {

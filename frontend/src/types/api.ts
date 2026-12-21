@@ -1,4 +1,5 @@
-// API contract. Source of truth: docs/data-api.md "1단계 확정 계약" and "방문 수정·삭제 계약".
+// API contract. Source of truth: docs/data-api.md "1단계 확정 계약", "방문 수정·삭제 계약"
+// and "자동 묶음 계약".
 // Owned by the main agent; change it together with the doc and the backend.
 
 export type DraftStatus = 'OPEN' | 'CONFIRMED'
@@ -26,6 +27,9 @@ export interface Photo {
   width: number
   height: number
   thumbnailUrl: string
+  takenAt: string | null // YYYY-MM-DDTHH:mm:ss, camera local time; never convert the time zone
+  takenOffset: string | null // e.g. +09:00; null: not recorded
+  hasGps: boolean
 }
 
 export interface Place {
@@ -33,6 +37,19 @@ export interface Place {
   name: string
   latitude: number | null
   longitude: number | null
+}
+
+/** Why the server proposed a draft. Limits are those used when grouping; the rest describes the current photos. */
+export interface DraftGrouping {
+  kind: 'AUTO' | 'REVIEW'
+  reviewReason: 'NO_GPS' | 'NO_TIME' | null // set for REVIEW
+  gapLimitMinutes: number
+  radiusLimitMeters: number
+  firstTakenAt: string | null
+  lastTakenAt: string | null
+  longestGapMinutes: number | null
+  radiusMeters: number | null
+  edited: boolean // photos were moved in or out after the proposal
 }
 
 export interface Draft {
@@ -47,6 +64,7 @@ export interface Draft {
   note: string | null
   photos: Photo[]
   visitId: number | null
+  grouping: DraftGrouping | null // null: created by the user or before automatic grouping
 }
 
 export interface Visit {

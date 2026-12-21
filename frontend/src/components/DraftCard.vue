@@ -5,6 +5,7 @@ import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import type { Draft, Place } from '../types/api'
 import type { DraftFields, DraftForm } from '../types/ui'
+import GroupingEvidence from './GroupingEvidence.vue'
 import PhotoThumb from './PhotoThumb.vue'
 import PlacePicker from './PlacePicker.vue'
 
@@ -103,6 +104,7 @@ function revert() {
     <header class="draft-head">
       <h2 class="draft-title">초안 {{ index + 1 }}</h2>
       <span class="badge" :data-status="draft.status">{{ isOpen ? '편집 중' : '확정됨' }}</span>
+      <span v-if="isOpen && draft.grouping?.kind === 'REVIEW'" class="badge" data-status="REVIEW">확인 필요</span>
       <span v-if="dirty" class="badge" data-status="DIRTY">저장 안 됨</span>
       <span class="muted small draft-meta">사진 {{ draft.photos.length }}장</span>
     </header>
@@ -127,6 +129,8 @@ function revert() {
       </label>
     </div>
     <p v-else class="muted draft-empty">사진이 없는 초안이에요. 다른 초안에서 사진을 골라 옮기거나 삭제하세요.</p>
+
+    <GroupingEvidence v-if="isOpen && draft.grouping" :grouping="draft.grouping" :photos="draft.photos" />
 
     <div v-if="isOpen" class="actions">
       <button

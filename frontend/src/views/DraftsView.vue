@@ -257,7 +257,7 @@ onMounted(() => {
       사진 {{ batch.photoCount }}장 · 초안 {{ batch.draftCount }}개 (확정 {{ confirmedCount }}, 편집 중 {{ batch.openDraftCount }})
     </p>
     <p v-if="hasPhotos" class="muted">
-      사진을 골라 다른 초안으로 옮기면 방문을 나눌 수 있어요. 날짜나 장소를 몰라도 확정할 수 있어요.
+      묶음이 맞지 않으면 사진을 골라 다른 초안으로 옮기거나 새 초안으로 나누세요. 날짜나 장소를 몰라도 확정할 수 있어요.
     </p>
   </section>
 
