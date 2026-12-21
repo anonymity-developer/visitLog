@@ -9,6 +9,7 @@ interface EditableRecord {
   place: Place | null
   companion: string | null
   note: string | null
+  rating?: number | null
 }
 
 export function formOf(record: EditableRecord): DraftForm {
@@ -18,6 +19,7 @@ export function formOf(record: EditableRecord): DraftForm {
     placeId: record.place?.id ?? null,
     companion: record.companion ?? '',
     note: record.note ?? '',
+    rating: record.rating ?? null,
   }
 }
 
@@ -29,6 +31,7 @@ export function fieldsOf(form: DraftForm): DraftFields {
     placeId: form.placeId,
     companion: text(form.companion),
     note: text(form.note),
+    rating: form.rating,
   }
 }
 

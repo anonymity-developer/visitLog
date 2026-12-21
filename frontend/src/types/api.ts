@@ -37,6 +37,7 @@ export interface Place {
   name: string
   latitude: number | null
   longitude: number | null
+  providerUrl?: string | null
 }
 
 /** Why the server proposed a draft. Limits are those used when grouping; the rest describes the current photos. */
@@ -62,6 +63,7 @@ export interface Draft {
   place: Place | null
   companion: string | null
   note: string | null
+  rating?: number | null
   photos: Photo[]
   visitId: number | null
   grouping: DraftGrouping | null // null: created by the user or before automatic grouping
@@ -75,6 +77,7 @@ export interface Visit {
   place: Place | null
   companion: string | null
   note: string | null
+  rating?: number | null
   photos: Photo[]
   sourceDraftId: number
 }
@@ -135,6 +138,7 @@ export interface UpdateDraftRequest {
   placeId: number | null
   companion: string | null
   note: string | null
+  rating?: number | null
 }
 
 /** Full replacement of the editable fields; null clears a value. */
@@ -145,6 +149,7 @@ export interface UpdateVisitRequest {
   placeId: number | null
   companion: string | null
   note: string | null
+  rating?: number | null
 }
 
 export interface ConfirmDraftRequest {

@@ -165,3 +165,10 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 - `GET /api/v1/places/search`는 `mode=keyword|address|nearby`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center}`다. 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
 - `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 재사용한다. 카카오 장소 ID를 저장하고 `providerUrl`을 생성한다. 검색 결과의 상호·카테고리·주소·좌표는 응답을 표시하는 동안에만 쓴다. 사용자가 입력한 장소명과 직접 선택한 핀 또는 소유 사진의 GPS를 기록에 저장한다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
 - 키 미설정 `503 PLACE_SEARCH_DISABLED`, 공급자 요청 제한 `429 PLACE_RATE_LIMITED`, 조회 실패 `502 PLACE_SEARCH_UNAVAILABLE`, 선택한 결과 변경 `409 PLACE_RESULT_CHANGED`에서 직접 장소 등록을 사용할 수 있다.
+
+### 내 별점과 하루 일기
+
+- 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 방문 소감으로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
+- `GET /api/v1/journals?from&to`는 양 끝을 포함한 기간의 내 일기 목록을 날짜 오름차순으로 반환한다. `GET /api/v1/journals/{localDate}`는 해당 날짜의 `{localDate, version, title, body, mood}` 또는 `404`를 반환한다.
+- `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목 100자, 본문 4,000자까지이며, 감정은 `JOYFUL`, `CALM`, `EXCITED`, `NEUTRAL`, `DISAPPOINTED`, `TIRED` 중 하나 또는 `null`이다. 세 항목 중 하나는 입력한다.
+- `DELETE /api/v1/journals/{localDate}?version=N`는 내 일기를 삭제하고 `204`를 반환한다. 저장·삭제 시 버전 충돌은 `409`다. 일기는 방문과 독립적이라 방문을 삭제하거나 다른 날짜로 옮겨도 유지된다.

@@ -5,6 +5,7 @@ import java.util.List;
 import com.visitlog.api.photo.PhotoDto;
 import com.visitlog.api.place.PlaceDto;
 import com.visitlog.api.visit.VisitDto;
+import com.fasterxml.jackson.databind.JsonNode;
 
 public final class DraftDtos {
 
@@ -12,7 +13,7 @@ public final class DraftDtos {
     }
 
     public record DraftDto(long id, long batchId, int version, String status, String localDate, String localTime,
-                           PlaceDto place, String companion, String note, List<PhotoDto> photos, Long visitId,
+                           PlaceDto place, String companion, String note, Integer rating, List<PhotoDto> photos, Long visitId,
                            GroupingDto grouping) {
     }
 
@@ -26,7 +27,7 @@ public final class DraftDtos {
     }
 
     public record UpdateDraftRequest(Integer version, String localDate, String localTime, Long placeId,
-                                     String companion, String note) {
+                                     String companion, String note, JsonNode rating) {
     }
 
     public record ConfirmDraftRequest(Integer version) {

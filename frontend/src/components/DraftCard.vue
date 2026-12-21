@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import RatingPicker from './RatingPicker.vue'
 import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import type { Draft, Place } from '../types/api'
@@ -166,8 +167,12 @@ function revert() {
         <dd>{{ draft.companion }}</dd>
       </div>
       <div v-if="draft.note">
-        <dt>메모</dt>
+        <dt>소감</dt>
         <dd class="pre-line">{{ draft.note }}</dd>
+      </div>
+      <div v-if="draft.rating">
+        <dt>내 별점</dt>
+        <dd>★ {{ draft.rating }} / 5</dd>
       </div>
       <RouterLink v-if="draft.visitId !== null" :to="`/visits/${draft.visitId}`" class="button button-small">방문 기록 보기</RouterLink>
     </dl>
@@ -189,6 +194,7 @@ function revert() {
         <label :for="fieldId('place')">장소 <em class="optional">선택, 비우면 장소 미정</em></label>
         <PlacePicker
           v-model="form.placeId"
+          :draft-id="draft.id"
           :input-id="fieldId('place')"
           :places="places"
           :current="draft.place"
@@ -201,9 +207,10 @@ function revert() {
         <span>동행인</span>
         <input :id="fieldId('companion')" v-model="form.companion" type="text" placeholder="예: 가족" :disabled="busy" />
       </label>
+      <RatingPicker v-model="form.rating" :name="fieldId('rating')" :disabled="busy" />
       <label class="field" :for="fieldId('note')">
-        <span>메모</span>
-        <textarea :id="fieldId('note')" v-model="form.note" rows="3" :disabled="busy"></textarea>
+        <span>소감 <em class="optional">선택</em></span>
+        <textarea :id="fieldId('note')" v-model="form.note" rows="3" maxlength="1000" :disabled="busy"></textarea>
       </label>
 
       <p v-if="stale" class="small text-error" role="alert">

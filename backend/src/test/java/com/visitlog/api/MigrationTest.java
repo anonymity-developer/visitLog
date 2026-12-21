@@ -34,7 +34,8 @@ class MigrationTest extends ApiTestSupport {
                 .filter(info -> info.getState() == MigrationState.SUCCESS)
                 .map(info -> info.getVersion().getVersion())
                 .toList();
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(versions).startsWith("1", "2", "3", "4", "5", "6", "7")
+                .isSortedAccordingTo(java.util.Comparator.comparingInt(Integer::parseInt));
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.sql("SELECT handle FROM app_user ORDER BY id").query(String.class).list())
                 .containsExactly("demo-a", "demo-b");
@@ -59,6 +60,7 @@ class MigrationTest extends ApiTestSupport {
 
             assertThat(jdbc.sql("SELECT version FROM visit WHERE id = :id").param("id", visit)
                     .query(Integer.class).single()).isZero();
+            assertThat(countRows("SELECT COUNT(*) FROM visit WHERE rating IS NULL")).isEqualTo(1);
             assertThat(jdbc.sql("SELECT local_date FROM visit WHERE id = :id").param("id", visit)
                     .query(LocalDate.class).single()).isEqualTo(LocalDate.of(2026, 1, 1));
             assertThat(jdbc.sql("UPDATE visit SET local_date = NULL").update()).isEqualTo(1);

@@ -1,0 +1,187 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { RouterLink, onBeforeRouteUpdate } from 'vue-router'
+import { errorMessage, isApiError } from '../api/client'
+import { deleteJournal, getJournal, MOODS, saveJournal, type Journal, type Mood } from '../api/journals'
+import { listVisits } from '../api/visits'
+import PhotoThumb from '../components/PhotoThumb.vue'
+import StateMessage from '../components/StateMessage.vue'
+import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
+import { useLeaveGuard } from '../composables/useLeaveGuard'
+import type { Visit } from '../types/api'
+
+const props = defineProps<{ localDate: string }>()
+const journal = ref<Journal | null>(null)
+const visits = ref<Visit[]>([])
+const form = reactive<{ title: string; body: string; mood: Mood | null }>({ title: '', body: '', mood: null })
+const state = ref<'loading' | 'ready' | 'error'>('loading')
+const busy = ref<'save' | 'delete' | null>(null)
+const notice = ref('')
+const failure = ref('')
+const conflict = ref(false)
+let controller: AbortController | null = null
+
+const dirty = computed(() =>
+  form.title.trim() !== (journal.value?.title ?? '') ||
+  form.body.trim() !== (journal.value?.body ?? '') ||
+  form.mood !== (journal.value?.mood ?? null),
+)
+const hasContent = computed(() => form.title.trim() || form.body.trim() || form.mood)
+function fill(record: Journal | null) {
+  journal.value = record
+  form.title = record?.title ?? ''
+  form.body = record?.body ?? ''
+  form.mood = record?.mood ?? null
+}
+
+async function load() {
+  controller?.abort()
+  controller = new AbortController()
+  const signal = controller.signal
+  state.value = 'loading'
+  busy.value = null
+  failure.value = ''
+  conflict.value = false
+  notice.value = ''
+  const date = props.localDate
+  try {
+    const [day, records] = await Promise.all([
+      getJournal(date, signal),
+      listVisits({ from: date, to: date }, signal),
+    ])
+    if (signal.aborted) return
+    fill(day)
+    visits.value = records
+    state.value = 'ready'
+  } catch (error) {
+    if (signal.aborted) return
+    failure.value = errorMessage(error)
+    state.value = 'error'
+  }
+}
+
+async function persist(action: 'save' | 'delete') {
+  if (busy.value || !controller) return
+  if (action === 'save' && (!dirty.value || !hasContent.value)) return
+  const current = journal.value
+  if (action === 'delete' && (!current || !window.confirm('이 날 일기를 삭제할까요?'))) return
+  const signal = controller.signal
+  const date = props.localDate
+  busy.value = action
+  notice.value = ''
+  failure.value = ''
+  conflict.value = false
+  try {
+    if (action === 'delete' && current) {
+      await deleteJournal(date, current.version, signal)
+      if (signal.aborted) return
+      fill(null)
+      notice.value = '일기를 삭제했어요.'
+    } else {
+      const next = await saveJournal(date, {
+        version: current?.version ?? null,
+        title: form.title.trim() || null,
+        body: form.body.trim() || null,
+        mood: form.mood,
+      }, signal)
+      if (signal.aborted) return
+      fill(next)
+      notice.value = '하루 일기를 저장했어요.'
+    }
+  } catch (error) {
+    if (signal.aborted) return
+    conflict.value = isApiError(error, 'VERSION_CONFLICT', 'NOT_FOUND')
+    failure.value = conflict.value
+      ? '일기가 다른 곳에서 바뀌었어요. 작성한 내용은 화면에 남아 있어요.'
+      : errorMessage(error)
+  } finally {
+    if (!signal.aborted) busy.value = null
+  }
+}
+
+function windowConfirmReload() {
+  return window.confirm('최신 일기를 불러오면 현재 작성 중인 내용이 사라져요. 다시 불러올까요?')
+}
+
+const leaveMessage = '저장하지 않은 일기 내용이 있어요. 화면을 이동할까요?'
+useLeaveGuard(() => dirty.value, leaveMessage)
+onBeforeRouteUpdate(() => !dirty.value || window.confirm(leaveMessage))
+watch(() => props.localDate, load, { immediate: true })
+onBeforeUnmount(() => controller?.abort())
+</script>
+
+<template>
+  <section class="page-head">
+    <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 하루 기록</p>
+    <h1>{{ formatLocalDate(localDate) }}</h1>
+  </section>
+
+  <StateMessage v-if="state === 'loading'" kind="loading" title="하루 기록을 불러오는 중이에요" />
+  <StateMessage v-else-if="state === 'error'" kind="error" title="하루 기록을 불러오지 못했어요" :description="failure" @retry="load" />
+
+  <div v-else class="day-layout">
+    <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
+      <h2 class="panel-title">하루 일기</h2>
+      <fieldset :disabled="busy !== null" class="journal-fields">
+        <fieldset class="mood-group">
+          <legend>오늘의 감정 <em class="optional">선택</em></legend>
+          <div class="moods">
+            <label v-for="mood in MOODS" :key="mood.value" class="mood-choice">
+              <input v-model="form.mood" type="radio" name="journal-mood" :value="mood.value" />
+              <span><span aria-hidden="true">{{ mood.icon }}</span> {{ mood.label }}</span>
+            </label>
+          </div>
+          <button v-if="form.mood" type="button" class="link-button small" @click="form.mood = null">감정 지우기</button>
+        </fieldset>
+        <label class="field">
+          <span>제목 <em class="optional">선택</em></span>
+          <input v-model="form.title" maxlength="100" />
+        </label>
+        <label class="field">
+          <span>일기</span>
+          <textarea v-model="form.body" rows="6" maxlength="4000" placeholder="기억하고 싶은 장면이나 마음을 적어 보세요."></textarea>
+        </label>
+      </fieldset>
+      <p v-if="notice" class="muted" role="status">{{ notice }}</p>
+      <p v-if="failure" class="text-error" role="alert">{{ failure }}</p>
+      <div class="actions">
+        <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null">
+          {{ busy === 'save' ? '저장 중…' : '일기 저장' }}
+        </button>
+        <button v-if="journal" type="button" class="button" :disabled="busy !== null" @click="persist('delete')">일기 삭제</button>
+        <button v-if="conflict" type="button" class="button" @click="(!dirty || windowConfirmReload()) && load()">최신 일기 불러오기</button>
+      </div>
+    </form>
+
+    <section class="panel">
+      <h2 class="panel-title">이 날 방문</h2>
+      <p v-if="visits.length === 0" class="muted">아직 확정한 방문이 없어요.</p>
+      <ul v-else class="visit-list">
+        <li v-for="visit in visits" :key="visit.id">
+          <RouterLink :to="`/visits/${visit.id}`" class="visit-card">
+            <div class="visit-card-body">
+              <span class="visit-time">{{ formatLocalTime(visit.localTime) }}</span>
+              <strong class="visit-place">{{ visit.place?.name ?? '장소 미정' }}</strong>
+              <span v-if="visit.rating" class="muted small">내 별점 ★ {{ visit.rating }} / 5</span>
+            </div>
+            <PhotoThumb v-if="visit.photos[0]" :url="visit.photos[0].thumbnailUrl" :alt="visit.photos[0].fileName" size="sm" />
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.day-layout { display: grid; gap: 1rem; align-items: start; }
+.journal-fields, .mood-group { border: 0; padding: 0; margin: 0; min-width: 0; }
+.mood-group { margin-bottom: 1rem; }
+.mood-group legend { padding: 0; margin-bottom: .4rem; font-weight: 600; }
+.moods { display: flex; flex-wrap: wrap; gap: .4rem; }
+.mood-choice { position: relative; }
+.mood-choice input { position: absolute; opacity: 0; }
+.mood-choice > span { display: inline-flex; align-items: center; gap: .3rem; min-height: 44px; padding: .35rem .6rem; border: 1px solid #c5b9ae; border-radius: 999px; cursor: pointer; }
+.mood-choice input:checked + span { border-color: #a75520; background: #fde9d1; color: #733519; }
+.mood-choice input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (min-width: 780px) { .day-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+</style>

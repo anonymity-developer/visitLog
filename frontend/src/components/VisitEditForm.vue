@@ -4,6 +4,7 @@ import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
 import type { Place, Visit } from '../types/api'
 import type { DraftFields, DraftForm } from '../types/ui'
 import PlacePicker from './PlacePicker.vue'
+import RatingPicker from './RatingPicker.vue'
 
 const props = defineProps<{
   /** The version the edits start from. Remount (change the key) to start over from another one. */
@@ -67,9 +68,10 @@ function save() {
       <span>동행인</span>
       <input :id="fieldId('companion')" v-model="form.companion" type="text" placeholder="예: 가족" :disabled="busy" />
     </label>
+    <RatingPicker v-model="form.rating" :name="fieldId('rating')" :disabled="busy" />
     <label class="field" :for="fieldId('note')">
-      <span>메모</span>
-      <textarea :id="fieldId('note')" v-model="form.note" rows="3" :disabled="busy"></textarea>
+      <span>소감 <em class="optional">선택</em></span>
+      <textarea :id="fieldId('note')" v-model="form.note" rows="3" maxlength="1000" :disabled="busy"></textarea>
     </label>
 
     <div v-if="conflict" class="notice" data-kind="error" role="alert">

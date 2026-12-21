@@ -35,6 +35,7 @@ export interface DraftForm {
   placeId: number | null
   companion: string
   note: string
+  rating: number | null
 }
 
 export type NoticeKind = 'info' | 'success' | 'error'

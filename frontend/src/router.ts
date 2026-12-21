@@ -13,6 +13,13 @@ export const router = createRouter({
       meta: { title: '방문 초안' },
     },
     { path: '/timeline', name: 'timeline', component: () => import('./views/TimelineView.vue'), meta: { title: '타임라인' } },
+    {
+      path: '/days/:localDate(\\d{4}-\\d{2}-\\d{2})',
+      name: 'day',
+      component: () => import('./views/DayView.vue'),
+      props: true,
+      meta: { title: '하루 일기' },
+    },
     { path: '/map', name: 'map', component: () => import('./views/MapView.vue'), meta: { title: '지도' } },
     {
       path: '/visits/:visitId(\\d+)',
