@@ -148,7 +148,7 @@ onBeforeUnmount(() => abortController?.abort())
 <template>
   <section class="page-head">
     <h1>사진 올리기</h1>
-    <p>여행이나 외출에서 찍은 사진을 한 번에 올리면 방문 초안 하나로 모아 드려요. 초안에서 사진을 나누고 장소와 날짜를 정해 확정하세요.</p>
+    <p>여행이나 외출에서 찍은 사진을 한 번에 올리면 촬영 시각과 위치로 방문 초안을 나누고 날짜를 제안해 드려요. 묶음과 날짜를 확인하고 장소를 정해 확정하세요.</p>
   </section>
 
   <section class="panel" aria-labelledby="upload-title">
