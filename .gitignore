@@ -1,0 +1,46 @@
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+application-local.yml
+application-local.yaml
+application-local.properties
+*.pem
+*.key
+*.p12
+*.jks
+
+# Java and build output
+.gradle/
+build/
+target/
+out/
+*.class
+hs_err_pid*
+
+# Vue and Node
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Editors and OS
+.idea/
+*.iml
+.settings/
+.project
+.classpath
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local storage and runtime output
+/.data/
+/.local/
+/uploads/
+*.log
