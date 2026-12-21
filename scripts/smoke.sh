@@ -10,7 +10,19 @@ fi
 
 command -v docker >/dev/null
 command -v curl >/dev/null
-command -v python3 >/dev/null
+
+# On Windows, python3 can be a Microsoft Store stub that exists on PATH but does not run.
+python=
+for candidate in python3 python; do
+  if "$candidate" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+    python=$candidate
+    break
+  fi
+done
+if [[ -z $python ]]; then
+  printf 'A working Python 3 is required for this check.\n' >&2
+  exit 1
+fi
 
 compose=(docker compose)
 "${compose[@]}" config --quiet
@@ -20,7 +32,7 @@ backend_port=$("${compose[@]}" port backend 8080)
 frontend_port=$("${compose[@]}" port frontend 5173)
 
 check_health() {
-  curl -fsS "$1" | python3 -c 'import json, sys
+  curl -fsS "$1" | "$python" -c 'import json, sys
 health = json.load(sys.stdin)
 status = health.get("status")
 if status != "UP":
