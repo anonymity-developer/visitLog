@@ -53,6 +53,9 @@ class WeatherClient {
     }
 
     static Conditions parse(JsonNode body, LocalDate date) throws IOException {
+        if (body == null || !body.isObject()) {
+            throw new IOException("Missing daily weather");
+        }
         JsonNode daily = body.path("daily");
         JsonNode code = daily.path("weather_code").path(0);
         JsonNode low = daily.path("temperature_2m_min").path(0);

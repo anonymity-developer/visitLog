@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExternalRating from '../components/ExternalRating.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -263,6 +264,10 @@ onBeforeUnmount(() => (unmounted = true))
           </dd>
         </div>
       </dl>
+      <a v-if="visit.place?.providerUrl" :href="visit.place.providerUrl" target="_blank" rel="noopener noreferrer">
+        카카오맵에서 장소 보기
+      </a>
+      <ExternalRating v-if="visit.place" :place="visit.place" />
       <div class="actions">
         <RouterLink v-if="visit.localDate" :to="`/days/${visit.localDate}`" class="button">이 날 일기</RouterLink>
         <button ref="editButton" type="button" class="button button-primary" :disabled="busy !== null" @click="startEdit">수정</button>

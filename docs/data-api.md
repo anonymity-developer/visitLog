@@ -176,3 +176,9 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 ### 방문 날씨
 
 `GET /api/v1/visits/weather?visitIds=1,2`는 한 번에 최대 50개의 ID를 받는다. 키는 내 방문 ID이며 값은 `{code, lowC, highC, timeZone, provisional}`이다. 캐시에 값이 없는 방문과 다른 사용자 ID는 응답에 나타나지 않는다. 저장한 장소 좌표를 소수점 둘째 자리로 반올림하고 현지 방문 날짜와 짝지어 캐시 키로 쓴다. 날짜와 위치가 바뀌면 새 기준으로 조회하므로 늦게 도착한 이전 응답이 현재 기록에 붙지 않는다. 워커 오류는 방문 저장과 독립적으로 재시도한다.
+
+### 이미지 장소 단서와 외부 평가
+
+- `GET /api/v1/analysis/capabilities`는 `{imageHints}`를 돌려준다. 켜져 있으면 신규 업로드 요청에서 `imageAnalysis=true`를 보낼 수 있다. 기본은 false다. 파일 배열과 이미지 분석 동의가 모두 같아야 기존 멱등 키에 대한 재전송이다. 기존 배치는 동의하지 않은 상태에서 시작한다.
+- 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
+- `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다.

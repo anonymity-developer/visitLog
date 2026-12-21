@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -16,12 +17,19 @@ import com.visitlog.api.common.CurrentUser;
 @RestController
 class WeatherController {
     private final JdbcClient jdbc;
+    private final boolean enabled;
 
-    WeatherController(JdbcClient jdbc) {
+    WeatherController(JdbcClient jdbc, @Value("${visitlog.weather.enabled:false}") boolean enabled) {
         this.jdbc = jdbc;
+        this.enabled = enabled;
     }
 
     record Weather(int code, BigDecimal lowC, BigDecimal highC, String timeZone, boolean provisional) {
+    }
+
+    @GetMapping("/api/v1/visits/weather/capabilities")
+    Map<String, Boolean> capabilities(CurrentUser user) {
+        return Map.of("weatherLookup", enabled);
     }
 
     @GetMapping("/api/v1/visits/weather")

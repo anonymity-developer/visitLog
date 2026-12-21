@@ -34,7 +34,7 @@ class MigrationTest extends ApiTestSupport {
                 .filter(info -> info.getState() == MigrationState.SUCCESS)
                 .map(info -> info.getVersion().getVersion())
                 .toList();
-        assertThat(versions).startsWith("1", "2", "3", "4", "5", "6", "7")
+        assertThat(versions).startsWith("1", "2", "3", "4", "5", "6", "7", "8", "9")
                 .isSortedAccordingTo(java.util.Comparator.comparingInt(Integer::parseInt));
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.sql("SELECT handle FROM app_user ORDER BY id").query(String.class).list())

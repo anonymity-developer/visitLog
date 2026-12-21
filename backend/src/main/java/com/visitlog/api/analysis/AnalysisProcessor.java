@@ -1,10 +1,14 @@
 package com.visitlog.api.analysis;
 
+import java.io.UncheckedIOException;
 import java.sql.Types;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,18 +31,20 @@ public class AnalysisProcessor {
     private final ExifExtractor exif;
     private final VisitGrouper grouper;
     private final ObjectMapper json;
+    private final ImageHintClient images;
 
     public AnalysisProcessor(JdbcClient jdbc, AnalysisJobs jobs, PhotoStorage storage,
-                             ExifExtractor exif, VisitGrouper grouper, ObjectMapper json) {
+                             ExifExtractor exif, VisitGrouper grouper, ObjectMapper json, ImageHintClient images) {
         this.jdbc = jdbc;
         this.jobs = jobs;
         this.storage = storage;
         this.exif = exif;
         this.grouper = grouper;
         this.json = json;
+        this.images = images;
     }
 
-    private record Source(long id, String storageKey, String mimeType) {
+    private record Source(long id, String storageKey, String mimeType, String thumbnailKey) {
     }
 
     private record AnalyzedPhoto(long id, PhotoMetadata metadata) {
@@ -48,12 +54,12 @@ public class AnalysisProcessor {
                                  String localDate, String localTime, int gapLimitMinutes, int radiusLimitMeters) {
     }
 
-    public void process(Claim claim) {
+    public void process(Claim claim) throws InterruptedException {
         List<Source> sources = jdbc.sql("""
-                SELECT id, storage_key, mime_type FROM photo WHERE batch_id = :b AND user_id = :u
+                SELECT id, storage_key, mime_type, thumbnail_key FROM photo WHERE batch_id = :b AND user_id = :u
                 ORDER BY upload_order
                 """).param("b", claim.batchId()).param("u", claim.userId())
-                .query((rs, row) -> new Source(rs.getLong(1), rs.getString(2), rs.getString(3))).list();
+                .query((rs, row) -> new Source(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4))).list();
         List<AnalyzedPhoto> analyzed = new ArrayList<>(sources.size());
         for (Source source : sources) {
             // Delete can race with a reanalysis. A disappeared original contributes no EXIF evidence.
@@ -67,10 +73,52 @@ public class AnalysisProcessor {
             }
         }
         List<VisitGrouper.Group<AnalyzedPhoto>> groups = grouper.group(analyzed, AnalyzedPhoto::metadata);
+        Map<Long, ImageHintClient.Hint> hints = Map.of();
+        if (images.available() && allowedImageAnalysis(claim)) {
+            hints = new HashMap<>();
+            Map<Long, Source> byId = new HashMap<>();
+            sources.forEach(source -> byId.put(source.id(), source));
+            var representatives = new LinkedHashSet<Long>();
+            groups.forEach(group -> representatives.add(group.photos().getFirst().id()));
+            groups.forEach(group -> representatives.add(group.photos().getLast().id()));
+            sources.forEach(source -> representatives.add(source.id()));
+            for (long photoId : representatives.stream().limit(4).toList()) {
+                if (!jobs.progress(claim, analyzed.size())) {
+                    logLostLease(claim);
+                    return;
+                }
+                try {
+                    var thumbnail = storage.read(byId.get(photoId).thumbnailKey());
+                    if (thumbnail.isPresent()) {
+                        var hint = images.extract(thumbnail.get());
+                        if (hint.isPresent()) {
+                            hints.put(photoId, hint.get());
+                        }
+                    }
+                } catch (UncheckedIOException e) {
+                    log.warn("Skipped an unavailable thumbnail during image analysis.");
+                }
+            }
+        }
+        var publishedHints = hints;
         if (!jobs.complete(claim, sources.stream().map(Source::id).toList(), groups.size(), proposal(groups),
-                () -> materialize(claim, analyzed, groups))) {
+                () -> materialize(claim, analyzed, groups), () -> saveHints(publishedHints))) {
             logLostLease(claim);
         }
+    }
+
+    private boolean allowedImageAnalysis(Claim claim) {
+        return jdbc.sql("SELECT image_analysis FROM upload_batch WHERE id = :b AND user_id = :u")
+                .param("b", claim.batchId()).param("u", claim.userId()).query(Boolean.class).single();
+    }
+
+    private void saveHints(Map<Long, ImageHintClient.Hint> hints) {
+        hints.forEach((photo, hint) -> {
+            jdbc.sql("DELETE FROM photo_image_hint WHERE photo_id = :p").param("p", photo).update();
+            jdbc.sql("INSERT INTO photo_image_hint (photo_id, place_name, category) VALUES (:p, :name, :category)")
+                    .param("p", photo).param("name", hint.name(), Types.VARCHAR)
+                    .param("category", hint.category()).update();
+        });
     }
 
     private void logLostLease(Claim claim) {

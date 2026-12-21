@@ -131,6 +131,11 @@ public class AnalysisJobs {
      */
     public boolean complete(Claim claim, List<Long> sourcePhotoIds, int proposedDrafts, String proposal,
                             Runnable materialize) {
+        return complete(claim, sourcePhotoIds, proposedDrafts, proposal, materialize, () -> {});
+    }
+
+    public boolean complete(Claim claim, List<Long> sourcePhotoIds, int proposedDrafts, String proposal,
+                            Runnable materialize, Runnable publishHints) {
         return Boolean.TRUE.equals(tx.execute(ignored -> {
             boolean first = jdbc.sql("""
                     SELECT status FROM upload_batch WHERE id = :b AND user_id = :u FOR UPDATE
@@ -151,6 +156,9 @@ public class AnalysisJobs {
                 materialize.run();
                 jdbc.sql("UPDATE upload_batch SET status = 'READY' WHERE id = :b AND user_id = :u")
                         .param("b", claim.batchId()).param("u", claim.userId()).update();
+            }
+            if (first || canStoreProposal) {
+                publishHints.run();
             }
             return true;
         }));

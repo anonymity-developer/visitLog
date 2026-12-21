@@ -167,6 +167,9 @@ const options = computed(() =>
     <section v-if="searchOpen" class="place-form" aria-label="카카오맵 장소 검색">
       <div v-if="hintNames.length || hintCategories.length">
         <p class="small muted">사진에서 찾은 단서</p>
+        <p v-if="hintNames.length > 1" class="small muted">
+          서로 다른 상호가 보여요. 여러 장소를 방문했다면 사진을 확인해 새 초안으로 나눠 보세요.
+        </p>
         <div class="actions">
           <button v-for="word in hintNames" :key="word" type="button" class="button button-small"
             :disabled="searching" @click="find(false, word)">{{ word }}</button>
