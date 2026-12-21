@@ -17,6 +17,10 @@ server:
     max-swallow-size: -1
 
 visitlog:
+  # Consecutive photos join one visit draft within both limits. Used for new uploads only.
+  grouping:
+    max-gap: ${VISITLOG_GROUPING_MAX_GAP:PT45M}
+    max-radius-meters: ${VISITLOG_GROUPING_MAX_RADIUS_METERS:120}
   storage:
     dir: ${VISITLOG_STORAGE_DIR:./.data/photos}
     # Removes files no photo row refers to. Off by default: running against another database with the

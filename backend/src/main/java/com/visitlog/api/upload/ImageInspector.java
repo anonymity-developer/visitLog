@@ -3,6 +3,7 @@ package com.visitlog.api.upload;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -18,9 +19,13 @@ import javax.imageio.stream.ImageInputStream;
 
 import org.springframework.stereotype.Component;
 
+import com.visitlog.api.analysis.ExifExtractor;
+import com.visitlog.api.analysis.PhotoMetadata;
+
 /**
  * Decides the image format from the file signature (not the extension or Content-Type),
- * decodes it to verify integrity and produces a re-encoded JPEG thumbnail without metadata.
+ * decodes it to verify integrity, reads its capture metadata and produces an upright, re-encoded JPEG
+ * thumbnail without metadata.
  */
 @Component
 public class ImageInspector {
@@ -32,7 +37,15 @@ public class ImageInspector {
     private static final byte[] JPEG_MAGIC = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
     private static final byte[] PNG_MAGIC = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
 
-    public record Inspected(String mimeType, String extension, int width, int height, byte[] thumbnailJpeg) {
+    private final ExifExtractor exif;
+
+    public ImageInspector(ExifExtractor exif) {
+        this.exif = exif;
+    }
+
+    /** {@code width}/{@code height} are the displayed dimensions, after applying the EXIF orientation. */
+    public record Inspected(String mimeType, String extension, int width, int height, byte[] thumbnailJpeg,
+                            PhotoMetadata metadata) {
     }
 
     public static final class RejectedImageException extends Exception {
@@ -68,8 +81,11 @@ public class ImageInspector {
         }
 
         Decoded decoded = decode(data, format);
-        byte[] thumbnail = thumbnail(decoded.image());
-        return new Inspected(mimeType, extension, decoded.width(), decoded.height(), thumbnail);
+        PhotoMetadata metadata = "jpeg".equals(format) ? exif.extract(data) : PhotoMetadata.NONE;
+        byte[] thumbnail = thumbnail(decoded.image(), metadata);
+        boolean swap = metadata.swapsSides();
+        return new Inspected(mimeType, extension, swap ? decoded.height() : decoded.width(),
+                swap ? decoded.width() : decoded.height(), thumbnail, metadata);
     }
 
     /** {@code width}/{@code height} are the original header dimensions; {@code image} may be subsampled. */
@@ -120,7 +136,7 @@ public class ImageInspector {
         }
     }
 
-    private static byte[] thumbnail(BufferedImage source) throws RejectedImageException {
+    private static byte[] thumbnail(BufferedImage source, PhotoMetadata metadata) throws RejectedImageException {
         int width = source.getWidth();
         int height = source.getHeight();
         int longSide = Math.max(width, height);
@@ -128,13 +144,16 @@ public class ImageInspector {
         int targetWidth = Math.max(1, (int) Math.round(width * scale));
         int targetHeight = Math.max(1, (int) Math.round(height * scale));
 
-        BufferedImage target = new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_RGB);
+        boolean swap = metadata.swapsSides();
+        BufferedImage target = new BufferedImage(swap ? targetHeight : targetWidth, swap ? targetWidth : targetHeight,
+                BufferedImage.TYPE_INT_RGB);
         Graphics2D g = target.createGraphics();
         try {
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             g.setColor(Color.WHITE);
-            g.fillRect(0, 0, targetWidth, targetHeight);
+            g.fillRect(0, 0, target.getWidth(), target.getHeight());
+            g.transform(upright(metadata.orientation(), targetWidth, targetHeight));
             g.drawImage(source, 0, 0, targetWidth, targetHeight, null);
         } finally {
             g.dispose();
@@ -149,6 +168,20 @@ public class ImageInspector {
             throw decodeFailed();
         }
         return out.toByteArray();
+    }
+
+    /** Maps stored pixels of a {@code w} x {@code h} image to their displayed position for EXIF orientation 1..8. */
+    private static AffineTransform upright(int orientation, int w, int h) {
+        return switch (orientation) {
+            case 2 -> new AffineTransform(-1, 0, 0, 1, w, 0); // mirrored
+            case 3 -> new AffineTransform(-1, 0, 0, -1, w, h); // 180 degrees
+            case 4 -> new AffineTransform(1, 0, 0, -1, 0, h); // mirrored, 180 degrees
+            case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0); // transposed
+            case 6 -> new AffineTransform(0, 1, -1, 0, h, 0); // 90 degrees clockwise
+            case 7 -> new AffineTransform(0, -1, -1, 0, h, w); // transversed
+            case 8 -> new AffineTransform(0, -1, 1, 0, 0, w); // 90 degrees counterclockwise
+            default -> new AffineTransform();
+        };
     }
 
     private static RejectedImageException decodeFailed() {

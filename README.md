@@ -59,11 +59,14 @@ PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWOR
 
 DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본으로 켜집니다. 호스트에서 켜려면 `VISITLOG_STORAGE_CLEANUP_ENABLED=true`를 지정하되, 저장소 폴더를 다른 DB와 함께 쓰지 않을 때만 사용합니다.
 
+사진을 묶는 기준은 기본 45분, 120m입니다. `VISITLOG_GROUPING_MAX_GAP`(예: `PT30M`)과 `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾸며, 이후 업로드부터 적용됩니다.
+
 ### 검증
 
 | 검증 | 명령 |
 | --- | --- |
 | 백엔드 빌드·테스트 | `cd backend && ./mvnw verify`. MySQL 8.4 테스트(`*IT`)에 Docker 필요. Docker 없이 H2 테스트만 돌리려면 `./mvnw test` |
+| 방문 묶음 precision·recall·F1 측정 | `cd backend && ./mvnw test -Dtest=GroupingEvaluationTest`. Docker 불필요 |
 | Vue 타입 검사·빌드 | `cd frontend && npm ci && npm run build` |
 | Compose 구성 확인 | `docker compose config --quiet` |
 | 기동 및 연결 검사 | 저장소 루트에서 `bash scripts/smoke.sh` 실행. Docker, curl, Python 3 필요 |
