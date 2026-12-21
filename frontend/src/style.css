@@ -9,8 +9,8 @@
   --line: #d9e1d5;
   --line-strong: #bdd1c1;
   --surface: #fff;
-  --page: #f7f8f3;
-  --soft: #f5f7f3;
+  --page: #f7f4ed;
+  --soft: #f3f0e7;
   --ok: #286341;
   --warn: #8b481d;
   --warn-bg: #fbf1e9;
@@ -80,7 +80,7 @@ img {
 /* Layout */
 
 .shell {
-  width: min(100% - 1.5rem, 60rem);
+  width: min(100% - 1.75rem, 66rem);
   margin-inline: auto;
   padding-bottom: 2rem;
 }
@@ -96,10 +96,224 @@ img {
 
 .wordmark {
   color: var(--brand);
-  font-size: 1.125rem;
+  font-family: Georgia, "Batang", serif;
+  font-size: 1.75rem;
   font-weight: 780;
   letter-spacing: -0.04em;
   text-decoration: none;
+}
+
+.header-upload {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.wordmark span {
+  color: #b14e32;
+}
+
+.journal-intro {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-block: clamp(1.75rem, 5vw, 4.25rem) clamp(1.5rem, 4vw, 2.75rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.journal-intro h1 {
+  margin: 0;
+  font-family: Georgia, "Batang", serif;
+  font-size: clamp(2.25rem, 6vw, 4.375rem);
+  line-height: 1.15;
+  letter-spacing: -0.075em;
+  color: var(--brand-strong);
+}
+
+.journal-intro p {
+  margin: 0.85rem 0 0;
+  color: var(--ink-soft);
+}
+
+.journal-intro .button {
+  gap: 0.75rem;
+}
+
+.journal-pending {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 1rem 0 0;
+  padding: 0.875rem 1.125rem;
+  border-radius: 0.8rem;
+  background: var(--brand-bg-hover);
+  text-decoration: none;
+}
+
+.journal-pending small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--ink-soft);
+}
+
+.journal-section-head,
+.journal-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1.75rem 0 0.875rem;
+}
+
+.journal-section-head h2 {
+  margin: 0;
+  color: var(--brand-strong);
+  font-size: 1.4rem;
+  letter-spacing: -0.035em;
+}
+
+.journal-controls {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.journal-controls .button {
+  width: 2.5rem;
+  padding-inline: 0.375rem;
+}
+
+.journal-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 48.5%);
+  gap: 1rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 4px 0.75rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.journal-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  padding: 0.625rem;
+  background: var(--surface);
+  box-shadow: 0 6px 18px #403c2910;
+  scroll-snap-align: start;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.journal-card:hover {
+  border-color: var(--line-strong);
+}
+
+.journal-card .thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 0.45rem;
+  background: var(--soft);
+}
+
+.journal-caption {
+  position: relative;
+  padding: 0.925rem 2.2rem 0.65rem 0.5rem;
+}
+
+.journal-caption time {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.journal-caption h3 {
+  margin: 0.35rem 0 0;
+  font-size: 1.2rem;
+  color: var(--brand-strong);
+  overflow-wrap: anywhere;
+}
+
+.journal-caption p {
+  margin: 0.35rem 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+}
+
+.journal-card-link {
+  position: absolute;
+  right: 0.75rem;
+  top: 1.15rem;
+  font-size: 1.25rem;
+}
+
+.journal-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: clamp(2rem, 6vw, 4.5rem) 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--surface);
+  text-align: center;
+}
+
+.journal-empty > span {
+  color: var(--brand);
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.journal-empty > :is(h3, p) {
+  margin: 0;
+}
+
+.journal-empty > p {
+  color: var(--ink-soft);
+}
+
+.journal-links {
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 640px) {
+  .header {
+    gap: 0.45rem 0.7rem;
+  }
+
+  .header-upload {
+    min-height: 2.25rem;
+    font-size: 0.85rem;
+  }
+
+  .header .nav {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .journal-track {
+    grid-auto-columns: 82%;
+    gap: 0.65rem;
+  }
+
+  .journal-intro {
+    align-items: start;
+    flex-direction: column;
+  }
+
+  .map-panel:empty {
+    display: none;
+  }
 }
 
 .nav {

@@ -117,7 +117,6 @@ onBeforeUnmount(() => {
 <template>
   <section class="page-head">
     <h1>지도</h1>
-    <p>확정한 방문을 장소별 핀으로 보여 드려요. 같은 장소의 다른 날 방문은 핀 하나에 모여요.</p>
   </section>
 
   <DateFilterBar link-to="/timeline" />
@@ -165,7 +164,6 @@ onBeforeUnmount(() => {
       </template>
       <template v-else-if="state === 'ready' && pins.length > 0">
         <h2 class="map-panel-title">장소 {{ pins.length }}곳</h2>
-        <p class="small muted">핀이나 아래 장소를 누르면 날짜별 방문이 열려요.</p>
         <ul class="pin-list">
           <li v-for="pin in pins" :key="pin.place.id">
             <button type="button" class="pin-list-item" @click="selectPin(pin.place.id, true)">

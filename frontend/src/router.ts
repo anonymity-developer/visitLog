@@ -3,7 +3,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
+    { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: '기록장' } },
+    { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
     {
       path: '/uploads/:batchId(\\d+)',
       name: 'drafts',
@@ -22,7 +23,7 @@ export const router = createRouter({
     },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: '없는 페이지' } },
   ],
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (to) => to.hash ? { el: to.hash } : { top: 0 },
 })
 
 router.afterEach((to) => {
