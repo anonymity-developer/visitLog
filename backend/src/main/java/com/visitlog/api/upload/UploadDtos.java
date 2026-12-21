@@ -17,7 +17,8 @@ public final class UploadDtos {
     }
 
     public record BatchDto(long batchId, String status, int photoCount, int draftCount, int openDraftCount,
-                           String createdAt) {
+                           String createdAt, int revision, int attempts, int processedPhotoCount,
+                           boolean editable, int proposedDraftCount) {
     }
 
     /** {@code created} is false for an idempotent replay (HTTP 200 instead of 202). */

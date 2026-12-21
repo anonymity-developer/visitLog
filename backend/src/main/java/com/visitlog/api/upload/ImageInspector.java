@@ -20,11 +20,10 @@ import javax.imageio.stream.ImageInputStream;
 import org.springframework.stereotype.Component;
 
 import com.visitlog.api.analysis.ExifExtractor;
-import com.visitlog.api.analysis.PhotoMetadata;
 
 /**
  * Decides the image format from the file signature (not the extension or Content-Type),
- * decodes it to verify integrity, reads its capture metadata and produces an upright, re-encoded JPEG
+ * decodes it to verify integrity and produces an upright, re-encoded JPEG
  * thumbnail without metadata.
  */
 @Component
@@ -44,8 +43,7 @@ public class ImageInspector {
     }
 
     /** {@code width}/{@code height} are the displayed dimensions, after applying the EXIF orientation. */
-    public record Inspected(String mimeType, String extension, int width, int height, byte[] thumbnailJpeg,
-                            PhotoMetadata metadata) {
+    public record Inspected(String mimeType, String extension, int width, int height, byte[] thumbnailJpeg) {
     }
 
     public static final class RejectedImageException extends Exception {
@@ -81,11 +79,11 @@ public class ImageInspector {
         }
 
         Decoded decoded = decode(data, format);
-        PhotoMetadata metadata = "jpeg".equals(format) ? exif.extract(data) : PhotoMetadata.NONE;
-        byte[] thumbnail = thumbnail(decoded.image(), metadata);
-        boolean swap = metadata.swapsSides();
+        int orientation = "jpeg".equals(format) ? exif.readOrientation(data) : 1;
+        byte[] thumbnail = thumbnail(decoded.image(), orientation);
+        boolean swap = orientation >= 5;
         return new Inspected(mimeType, extension, swap ? decoded.height() : decoded.width(),
-                swap ? decoded.width() : decoded.height(), thumbnail, metadata);
+                swap ? decoded.width() : decoded.height(), thumbnail);
     }
 
     /** {@code width}/{@code height} are the original header dimensions; {@code image} may be subsampled. */
@@ -136,7 +134,7 @@ public class ImageInspector {
         }
     }
 
-    private static byte[] thumbnail(BufferedImage source, PhotoMetadata metadata) throws RejectedImageException {
+    private static byte[] thumbnail(BufferedImage source, int orientation) throws RejectedImageException {
         int width = source.getWidth();
         int height = source.getHeight();
         int longSide = Math.max(width, height);
@@ -144,7 +142,7 @@ public class ImageInspector {
         int targetWidth = Math.max(1, (int) Math.round(width * scale));
         int targetHeight = Math.max(1, (int) Math.round(height * scale));
 
-        boolean swap = metadata.swapsSides();
+        boolean swap = orientation >= 5;
         BufferedImage target = new BufferedImage(swap ? targetHeight : targetWidth, swap ? targetWidth : targetHeight,
                 BufferedImage.TYPE_INT_RGB);
         Graphics2D g = target.createGraphics();
@@ -153,7 +151,7 @@ public class ImageInspector {
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             g.setColor(Color.WHITE);
             g.fillRect(0, 0, target.getWidth(), target.getHeight());
-            g.transform(upright(metadata.orientation(), targetWidth, targetHeight));
+            g.transform(upright(orientation, targetWidth, targetHeight));
             g.drawImage(source, 0, 0, targetWidth, targetHeight, null);
         } finally {
             g.dispose();

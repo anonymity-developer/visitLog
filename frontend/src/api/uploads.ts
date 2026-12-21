@@ -48,6 +48,9 @@ export function uploadPhotos(files: File[], options: UploadOptions): Promise<Api
 export const getUploadBatch = (batchId: number, signal?: AbortSignal) =>
   apiRequest<UploadBatch>('GET', `/uploads/${batchId}`, { signal })
 
+export const startAnalysis = (batchId: number, signal?: AbortSignal) =>
+  apiRequest<UploadBatch>('POST', `/uploads/${batchId}/analysis`, { signal })
+
 export const listDrafts = (batchId: number, signal?: AbortSignal) =>
   apiRequest<Draft[]>('GET', `/uploads/${batchId}/drafts`, { signal })
 

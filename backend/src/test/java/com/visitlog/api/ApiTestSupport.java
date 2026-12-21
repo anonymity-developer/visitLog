@@ -35,6 +35,9 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.visitlog.api.analysis.AnalysisJobs;
+import com.visitlog.api.analysis.AnalysisProcessor;
 
 /** Shared MockMvc helpers. All images are synthetic and generated in memory. */
 @SpringBootTest
@@ -51,11 +54,15 @@ public abstract class ApiTestSupport {
     protected ObjectMapper objectMapper;
     @Autowired
     protected JdbcClient jdbc;
+    @Autowired
+    protected AnalysisJobs analysisJobs;
+    @Autowired
+    protected AnalysisProcessor analysisProcessor;
 
     @BeforeEach
     void cleanDatabase() {
         for (String table : List.of("visit_photo", "visit", "draft_photo", "visit_draft", "photo", "place",
-                "upload_batch")) {
+                "analysis_job", "upload_batch")) {
             jdbc.sql("DELETE FROM " + table).update();
         }
     }
@@ -116,7 +123,11 @@ public abstract class ApiTestSupport {
     }
 
     protected JsonNode upload(long userId, String key, MockMultipartFile... files) throws Exception {
-        return json(uploadRaw(userId, key, files).andExpect(status().isAccepted()).andReturn());
+        JsonNode receipt = json(uploadRaw(userId, key, files).andExpect(status().isAccepted()));
+        analysisProcessor.process(analysisJobs.claim().orElseThrow());
+        ObjectNode completed = (ObjectNode) json(uploadRaw(userId, key, files).andExpect(status().isOk()));
+        completed.set("rejected", receipt.get("rejected"));
+        return completed;
     }
 
     protected static MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder builder) {

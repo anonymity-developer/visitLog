@@ -70,6 +70,9 @@ class MySqlConcurrencyIT extends ApiTestSupport {
             assertThat(body.get("batchId").asLong()).isEqualTo(batchId);
             assertThat(ids(body.get("accepted"))).isEqualTo(photoIds);
         }
+        assertThat(countRows("SELECT COUNT(*) FROM analysis_job")).isEqualTo(1);
+        assertThat(countRows("SELECT COUNT(*) FROM visit_draft")).isZero();
+        analysisProcessor.process(analysisJobs.claim().orElseThrow());
         assertThat(countRows("SELECT COUNT(*) FROM visit_draft")).isEqualTo(1);
         assertThat(countRows("SELECT COUNT(*) FROM draft_photo")).isEqualTo(2);
         // Losing requests remove their files: only the winner's original and thumbnail per photo remain.

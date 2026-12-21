@@ -682,6 +682,13 @@ textarea:disabled {
   font-size: 0.8125rem;
 }
 
+.analysis-progress {
+  display: block;
+  width: min(100%, 22rem);
+  margin: 0.5rem 0;
+  accent-color: var(--brand);
+}
+
 .progress-track {
   height: 0.5rem;
   overflow: hidden;
