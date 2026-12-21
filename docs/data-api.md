@@ -155,3 +155,30 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 3. 이미지가 아닌 파일, 확장자 위조, 깨진 이미지는 파일별로 거부되고 나머지는 접수된다.
 4. 같은 초안 확정을 다시 보내면 방문이 하나만 남고 `200`으로 같은 방문을 돌려준다.
 5. 다른 사용자의 배치, 초안, 방문, 사진, 장소는 모든 경로에서 `404`다.
+
+### 홈의 최근 방문
+
+`GET /api/v1/visits/recent?limit=8`은 날짜가 있는 내 확정 방문을 1~8건까지 조회한다. 기본 한도는 8이다. 날짜와 알려진 시각의 내림차순으로 조회하고, 같은 날의 시간 미상 방문은 알려진 시각 뒤에 둔다. 정렬 값이 같으면 ID 내림차순을 사용한다. 응답은 `[{id, localDate, localTime, placeName, note, coverThumbnailUrl}]`이다. 날짜 미상은 타임라인에서 볼 수 있다.
+
+### 장소 검색과 확정
+
+- `GET /api/v1/places/search`는 `mode=keyword|address|nearby`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center}`다. 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
+- `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 재사용한다. 카카오 장소 ID를 저장하고 `providerUrl`을 생성한다. 검색 결과의 상호·카테고리·주소·좌표는 응답을 표시하는 동안에만 쓴다. 사용자가 입력한 장소명과 직접 선택한 핀 또는 소유 사진의 GPS를 기록에 저장한다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
+- 키 미설정 `503 PLACE_SEARCH_DISABLED`, 공급자 요청 제한 `429 PLACE_RATE_LIMITED`, 조회 실패 `502 PLACE_SEARCH_UNAVAILABLE`, 선택한 결과 변경 `409 PLACE_RESULT_CHANGED`에서 직접 장소 등록을 사용할 수 있다.
+
+### 내 별점과 하루 일기
+
+- 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 방문 소감으로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
+- `GET /api/v1/journals?from&to`는 양 끝을 포함한 기간의 내 일기 목록을 날짜 오름차순으로 반환한다. `GET /api/v1/journals/{localDate}`는 해당 날짜의 `{localDate, version, title, body, mood}` 또는 `404`를 반환한다.
+- `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목 100자, 본문 4,000자까지이며, 감정은 `JOYFUL`, `CALM`, `EXCITED`, `NEUTRAL`, `DISAPPOINTED`, `TIRED` 중 하나 또는 `null`이다. 세 항목 중 하나는 입력한다.
+- `DELETE /api/v1/journals/{localDate}?version=N`는 내 일기를 삭제하고 `204`를 반환한다. 저장·삭제 시 버전 충돌은 `409`다. 일기는 방문과 독립적이라 방문을 삭제하거나 다른 날짜로 옮겨도 유지된다.
+
+### 방문 날씨
+
+`GET /api/v1/visits/weather?visitIds=1,2`는 한 번에 최대 50개의 ID를 받는다. 키는 내 방문 ID이며 값은 `{code, lowC, highC, timeZone, provisional}`이다. 캐시에 값이 없는 방문과 다른 사용자 ID는 응답에 나타나지 않는다. 저장한 장소 좌표를 소수점 둘째 자리로 반올림하고 현지 방문 날짜와 짝지어 캐시 키로 쓴다. 날짜와 위치가 바뀌면 새 기준으로 조회하므로 늦게 도착한 이전 응답이 현재 기록에 붙지 않는다. 워커 오류는 방문 저장과 독립적으로 재시도한다.
+
+### 이미지 장소 단서와 외부 평가
+
+- `GET /api/v1/analysis/capabilities`는 `{imageHints}`를 돌려준다. 켜져 있으면 신규 업로드 요청에서 `imageAnalysis=true`를 보낼 수 있다. 기본은 false다. 파일 배열과 이미지 분석 동의가 모두 같아야 기존 멱등 키에 대한 재전송이다. 기존 배치는 동의하지 않은 상태에서 시작한다.
+- 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
+- `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다.

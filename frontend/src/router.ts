@@ -3,7 +3,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
+    { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: '기록장' } },
+    { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
     {
       path: '/uploads/:batchId(\\d+)',
       name: 'drafts',
@@ -12,6 +13,13 @@ export const router = createRouter({
       meta: { title: '방문 초안' },
     },
     { path: '/timeline', name: 'timeline', component: () => import('./views/TimelineView.vue'), meta: { title: '타임라인' } },
+    {
+      path: '/days/:localDate(\\d{4}-\\d{2}-\\d{2})',
+      name: 'day',
+      component: () => import('./views/DayView.vue'),
+      props: true,
+      meta: { title: '하루 일기' },
+    },
     { path: '/map', name: 'map', component: () => import('./views/MapView.vue'), meta: { title: '지도' } },
     {
       path: '/visits/:visitId(\\d+)',
@@ -22,7 +30,7 @@ export const router = createRouter({
     },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: '없는 페이지' } },
   ],
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (to) => to.hash ? { el: to.hash } : { top: 0 },
 })
 
 router.afterEach((to) => {

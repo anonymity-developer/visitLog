@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Inputs;
+import com.visitlog.api.common.RatingInput;
 import com.visitlog.api.photo.PhotoDto;
 import com.visitlog.api.photo.PhotoQueries;
 import com.visitlog.api.photo.PhotoStorage;
@@ -34,7 +35,7 @@ import com.visitlog.api.place.PlaceService;
 public class VisitService {
 
     private static final String COLUMNS =
-            "id, version, source_draft_id, place_id, local_date, local_time, companion, note";
+            "id, version, source_draft_id, place_id, local_date, local_time, companion, note, rating";
     /** Timeline order: local date, then local time, then id; unknown values last. Works on MySQL and H2. */
     private static final String ORDER =
             " ORDER BY (local_date IS NULL), local_date, (local_time IS NULL), local_time, id";
@@ -55,12 +56,13 @@ public class VisitService {
     }
 
     record VisitRow(long id, int version, long sourceDraftId, Long placeId, LocalDate localDate, LocalTime localTime,
-                    String companion, String note) {
+                    String companion, String note, Integer rating) {
 
         static VisitRow map(ResultSet rs, int rowNum) throws SQLException {
             return new VisitRow(rs.getLong("id"), rs.getInt("version"), rs.getLong("source_draft_id"),
                     rs.getObject("place_id", Long.class), rs.getObject("local_date", LocalDate.class),
-                    rs.getObject("local_time", LocalTime.class), rs.getString("companion"), rs.getString("note"));
+                    rs.getObject("local_time", LocalTime.class), rs.getString("companion"), rs.getString("note"),
+                    rs.getObject("rating", Integer.class));
         }
     }
 
@@ -134,6 +136,7 @@ public class VisitService {
         LocalTime localTime = Inputs.parseTime(request.localTime(), "localTime");
         String companion = Inputs.optionalText(request.companion(), Inputs.COMPANION_MAX, "companion");
         String note = Inputs.optionalText(request.note(), Inputs.NOTE_MAX, "note");
+        Integer rating = RatingInput.parse(request.rating());
 
         requireVisit(user.id(), visitId);
         if (request.placeId() != null) {
@@ -145,6 +148,7 @@ public class VisitService {
             int updated = jdbc.sql("""
                             UPDATE visit
                             SET local_date = :d, local_time = :t, place_id = :p, companion = :c, note = :n,
+                                rating = CASE WHEN :hasRating THEN :rating ELSE rating END,
                                 version = version + 1
                             WHERE id = :id AND user_id = :u AND version = :v
                             """)
@@ -153,6 +157,8 @@ public class VisitService {
                     .param("p", request.placeId(), Types.BIGINT)
                     .param("c", companion, Types.VARCHAR)
                     .param("n", note, Types.VARCHAR)
+                    .param("hasRating", request.rating() != null)
+                    .param("rating", rating, Types.INTEGER)
                     .param("id", visitId)
                     .param("u", user.id())
                     .param("v", request.version())
@@ -291,7 +297,7 @@ public class VisitService {
                 .map(row -> new VisitDto(row.id(), row.version(), Inputs.formatDate(row.localDate()),
                         Inputs.formatTime(row.localTime()),
                         row.placeId() == null ? null : placeById.get(row.placeId()),
-                        row.companion(), row.note(),
+                        row.companion(), row.note(), row.rating(),
                         photosByVisit.getOrDefault(row.id(), List.of()), row.sourceDraftId()))
                 .toList();
     }

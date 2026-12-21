@@ -31,8 +31,9 @@ public class UploadController {
     @PostMapping
     public ResponseEntity<UploadResponse> upload(CurrentUser user,
                                                  @RequestHeader(name = "Idempotency-Key", required = false) String key,
-                                                 @RequestParam(name = "photos", required = false) List<MultipartFile> photos) {
-        UploadResult result = uploads.upload(user, key, photos);
+                                                 @RequestParam(name = "photos", required = false) List<MultipartFile> photos,
+                                                 @RequestParam(name = "imageAnalysis", defaultValue = "false") boolean imageAnalysis) {
+        UploadResult result = uploads.upload(user, key, photos, imageAnalysis);
         return ResponseEntity.status(result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(result.response());
     }
 

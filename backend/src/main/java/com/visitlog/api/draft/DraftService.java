@@ -28,6 +28,7 @@ import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Db;
 import com.visitlog.api.common.Inputs;
+import com.visitlog.api.common.RatingInput;
 import com.visitlog.api.draft.DraftDtos.ConfirmDraftRequest;
 import com.visitlog.api.draft.DraftDtos.ConfirmResult;
 import com.visitlog.api.draft.DraftDtos.DraftDto;
@@ -52,7 +53,7 @@ public class DraftService {
     static final String CONFIRMED = "CONFIRMED";
     private static final int MOVE_MAX = 100;
     private static final String COLUMNS =
-            "id, batch_id, version, status, local_date, local_time, place_id, companion, note, "
+            "id, batch_id, version, status, local_date, local_time, place_id, companion, note, rating, "
                     + "group_kind, review_reason, group_gap_minutes, group_radius_meters, group_edited";
 
     private final JdbcClient jdbc;
@@ -73,14 +74,14 @@ public class DraftService {
     }
 
     record DraftRow(long id, long batchId, int version, String status, LocalDate localDate, LocalTime localTime,
-                    Long placeId, String companion, String note, VisitGrouper.Kind groupKind, String reviewReason,
+                    Long placeId, String companion, String note, Integer rating, VisitGrouper.Kind groupKind, String reviewReason,
                     int gapMinutes, int radiusMeters, boolean groupEdited) {
 
         static DraftRow map(ResultSet rs, int rowNum) throws SQLException {
             return new DraftRow(rs.getLong("id"), rs.getLong("batch_id"), rs.getInt("version"),
                     rs.getString("status"), rs.getObject("local_date", LocalDate.class),
                     rs.getObject("local_time", LocalTime.class), rs.getObject("place_id", Long.class),
-                    rs.getString("companion"), rs.getString("note"),
+                    rs.getString("companion"), rs.getString("note"), rs.getObject("rating", Integer.class),
                     VisitGrouper.Kind.valueOf(rs.getString("group_kind")), rs.getString("review_reason"),
                     rs.getInt("group_gap_minutes"), rs.getInt("group_radius_meters"), rs.getBoolean("group_edited"));
         }
@@ -261,6 +262,7 @@ public class DraftService {
         LocalTime localTime = Inputs.parseTime(request.localTime(), "localTime");
         String companion = Inputs.optionalText(request.companion(), Inputs.COMPANION_MAX, "companion");
         String note = Inputs.optionalText(request.note(), Inputs.NOTE_MAX, "note");
+        Integer rating = RatingInput.parse(request.rating());
         int version = request.version();
 
         tx.executeWithoutResult(status -> {
@@ -274,6 +276,7 @@ public class DraftService {
             int updated = jdbc.sql("""
                             UPDATE visit_draft
                             SET local_date = :d, local_time = :t, place_id = :p, companion = :c, note = :n,
+                                rating = CASE WHEN :hasRating THEN :rating ELSE rating END,
                                 version = version + 1, updated_at = :now
                             WHERE id = :id AND user_id = :u AND version = :v AND status = 'OPEN'
                             """)
@@ -282,6 +285,8 @@ public class DraftService {
                     .param("p", request.placeId(), Types.BIGINT)
                     .param("c", companion, Types.VARCHAR)
                     .param("n", note, Types.VARCHAR)
+                    .param("hasRating", request.rating() != null)
+                    .param("rating", rating, Types.INTEGER)
                     .param("now", Inputs.nowUtc())
                     .param("id", draftId)
                     .param("u", user.id())
@@ -333,8 +338,8 @@ public class DraftService {
                 }
                 long id = Db.insert(jdbc.sql("""
                                 INSERT INTO visit (user_id, source_draft_id, place_id, local_date, local_time,
-                                                   companion, note, created_at)
-                                VALUES (:u, :d, :p, :date, :time, :c, :n, :now)
+                                                   companion, note, rating, created_at)
+                                VALUES (:u, :d, :p, :date, :time, :c, :n, :rating, :now)
                                 """)
                         .param("u", user.id())
                         .param("d", draftId)
@@ -343,6 +348,7 @@ public class DraftService {
                         .param("time", draft.localTime(), Types.TIME)
                         .param("c", draft.companion(), Types.VARCHAR)
                         .param("n", draft.note(), Types.VARCHAR)
+                        .param("rating", draft.rating(), Types.INTEGER)
                         .param("now", Inputs.nowUtc()));
                 record Link(long photoId, int order) {
                 }
@@ -458,13 +464,13 @@ public class DraftService {
                     if (visit != null) {
                         // A confirmed draft shows the visit's current values, which can be edited after confirmation.
                         return new DraftDto(row.id(), row.batchId(), row.version(), row.status(), visit.localDate(),
-                                visit.localTime(), visit.place(), visit.companion(), visit.note(), draftPhotos,
+                                visit.localTime(), visit.place(), visit.companion(), visit.note(), visit.rating(), draftPhotos,
                                 visit.id(), grouping);
                     }
                     return new DraftDto(row.id(), row.batchId(), row.version(), row.status(),
                             Inputs.formatDate(row.localDate()), Inputs.formatTime(row.localTime()),
                             row.placeId() == null ? null : placeById.get(row.placeId()),
-                            row.companion(), row.note(), draftPhotos, null, grouping);
+                            row.companion(), row.note(), row.rating(), draftPhotos, null, grouping);
                 })
                 .toList();
     }

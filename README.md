@@ -13,7 +13,7 @@
 
 ## 로컬 실행
 
-Java 21·Spring Boot, Vue 3·TypeScript·Vite, MySQL 8.4를 Docker Compose로 실행합니다. Maven Wrapper와 npm 잠금 파일로 빌드 환경을 맞추고, Flyway로 DB 변경 이력을 관리합니다. 현재 화면은 프런트엔드와 API, DB 준비 상태를 확인하는 개발용입니다.
+Java 21·Spring Boot, Vue 3·TypeScript·Vite, MySQL 8.4를 Docker Compose로 실행합니다. Maven Wrapper와 npm 잠금 파일로 빌드 환경을 맞추고, Flyway로 DB 변경 이력을 관리합니다. 첫 화면은 최근 방문 사진이 모이는 기록장이고, 사진 업로드는 `/upload`에서 시작합니다.
 
 Docker Desktop 또는 Docker Engine과 Compose v2를 설치한 뒤 저장소 루트에서 실행합니다.
 
@@ -61,6 +61,17 @@ DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본
 
 사진을 묶는 기준은 기본 45분, 120m입니다. `VISITLOG_GROUPING_MAX_GAP`(예: `PT30M`)과 `VISITLOG_GROUPING_MAX_RADIUS_METERS`로 바꾸며, 이후 실행하는 분석부터 적용됩니다. Compose에서는 API와 분석 워커가 별도 컨테이너에서 같은 DB와 사진 볼륨을 사용합니다.
 
+### 선택 연동
+
+기존 `.env`에 필요한 항목만 추가하고 `docker compose up -d --build --wait`로 반영합니다. 키가 없어도 EXIF 자동 묶음, 직접 장소 등록, 내 별점·소감, 일기를 사용할 수 있습니다.
+
+| 기능 | `.env` 설정과 동작 |
+| --- | --- |
+| 카카오 장소·주소 검색 | `VISITLOG_PLACE_KAKAO_API_KEY`에 카카오 개발자 앱의 REST API 키를 입력합니다. 장소 후보는 선택 화면에서 확인하며, 내 장소명과 핀을 입력해 저장합니다. 앱 지도는 Leaflet입니다. |
+| 방문 날씨 | `VISITLOG_WEATHER_ENABLED=true`. 현재 구현의 Open-Meteo 기본 엔드포인트에 별도 키는 사용하지 않습니다. 저장된 날짜와 좌표가 있는 방문을 워커가 순차 조회합니다. 장소 좌표는 소수점 둘째 자리로 반올림합니다. 서비스 공개 전에 사용 조건을 확인합니다. |
+| 이미지 단서 | `VISITLOG_IMAGE_ENABLED=true`, `VISITLOG_IMAGE_OPENAI_API_KEY`에 OpenAI API 키를 입력합니다. 기본 모델은 `VISITLOG_IMAGE_MODEL=gpt-4.1-mini`입니다. 업로드에서 사용자가 선택한 배치에만 EXIF가 제거된 대표 썸네일을 최대 4장 전송합니다. |
+| 외부 장소 평점 | `VISITLOG_RATINGS_ENABLED=true`, `VISITLOG_RATINGS_GOOGLE_API_KEY`에 Google Cloud의 Places API (New) 키를 입력합니다. 결제가 설정된 프로젝트와 API 활성화가 필요합니다. 사용자가 상세에서 조회한 경우에 표시하며, 배포 전에 표시 정책과 이용약관·개인정보 안내를 확인합니다. |
+
 ### 검증
 
 | 검증 | 명령 |
@@ -88,4 +99,5 @@ PR과 `main` 푸시마다 GitHub Actions가 백엔드 `verify`와 프런트 `bui
 | [Codex 개발 환경](docs/codex-setup.md) | 서브에이전트, 개발 플러그인, 첫 작업 시작 방법 |
 | [Claude Code 개발 환경](docs/claude-setup.md) | CLAUDE.md, 서브에이전트, 스킬, 권한 설정 |
 | [진행 현황](docs/status.md) | 완료한 것, 다음 단계, 알려진 공백 |
+| [기록장 개선 계획](docs/experience-roadmap.md) | 홈 개편, 장소 확인, 후기·일기, 날씨, 이미지 단서의 구현 단위 |
 | [프로젝트 평가 기준](docs/evaluation.md) | 완성도·사용성·AI 활용성·발표·팀워크 점수와 검증 증거 |

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import ExternalRating from '../components/ExternalRating.vue'
+import WeatherLabel from '../components/WeatherLabel.vue'
+import { useVisitWeather } from '../composables/useVisitWeather'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
 import { listPlaces } from '../api/places'
-import { deleteVisit, getVisit, updateVisit } from '../api/visits'
+import { deleteVisit, getVisit, listVisits, updateVisit } from '../api/visits'
 import DeleteVisitDialog from '../components/DeleteVisitDialog.vue'
 import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
@@ -30,12 +33,29 @@ const conflict = ref(false)
 // Bumping the key remounts the form so it starts over from the current visit.
 const formKey = ref(0)
 const places = ref<Place[]>([])
+const weather = useVisitWeather(() => visit.value?.localDate ? [visit.value.id] : [])
 const placesError = ref(false)
 const editButton = ref<HTMLButtonElement | null>(null)
 
 const confirmingDelete = ref(false)
 const deleteError = ref('')
 let unmounted = false
+
+const previousVisits = ref<Visit[]>([])
+watch(() => visit.value?.place?.id, async (placeId, _, onCleanup) => {
+  previousVisits.value = []
+  if (!placeId) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const items = await listVisits({ placeId }, controller.signal)
+    if (!controller.signal.aborted) {
+      previousVisits.value = items.filter((item) => item.id !== props.visitId)
+    }
+  } catch {
+    // The current visit is still available if its previous visits could not be loaded.
+  }
+})
 
 async function load() {
   state.value = 'loading'
@@ -195,6 +215,7 @@ onBeforeUnmount(() => (unmounted = true))
       <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 방문 #{{ visit.id }}</p>
       <h1 :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</h1>
       <p>{{ formatLocalDate(visit.localDate) }} · {{ formatLocalTime(visit.localTime) }}</p>
+      <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" :region="visit.place?.name" full />
     </section>
 
     <NoticeBar :notice="notice" @close="notice = null" />
@@ -226,8 +247,12 @@ onBeforeUnmount(() => (unmounted = true))
           <dd>{{ visit.companion ?? '-' }}</dd>
         </div>
         <div>
-          <dt>메모</dt>
+          <dt>소감</dt>
           <dd class="pre-line">{{ visit.note ?? '-' }}</dd>
+        </div>
+        <div v-if="visit.rating">
+          <dt>내 별점</dt>
+          <dd>★ {{ visit.rating }} / 5</dd>
         </div>
         <div>
           <dt>위치</dt>
@@ -239,7 +264,12 @@ onBeforeUnmount(() => (unmounted = true))
           </dd>
         </div>
       </dl>
+      <a v-if="visit.place?.providerUrl" :href="visit.place.providerUrl" target="_blank" rel="noopener noreferrer">
+        카카오맵에서 장소 보기
+      </a>
+      <ExternalRating v-if="visit.place" :place="visit.place" />
       <div class="actions">
+        <RouterLink v-if="visit.localDate" :to="`/days/${visit.localDate}`" class="button">이 날 일기</RouterLink>
         <button ref="editButton" type="button" class="button button-primary" :disabled="busy !== null" @click="startEdit">수정</button>
         <button type="button" class="button button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
         <button type="button" class="button" @click="openDay('/timeline')">
@@ -261,6 +291,21 @@ onBeforeUnmount(() => (unmounted = true))
       <div class="thumb-grid thumb-grid-lg">
         <PhotoThumb v-for="photo in visit.photos" :key="photo.id" :url="photo.thumbnailUrl" :alt="photo.fileName" size="lg" />
       </div>
+    </section>
+
+    <section v-if="previousVisits.length" class="panel">
+      <h2 class="panel-title">이 장소의 다른 방문</h2>
+      <ul class="visit-list">
+        <li v-for="previous in previousVisits" :key="previous.id">
+          <RouterLink :to="`/visits/${previous.id}`" class="visit-card">
+            <div class="visit-card-body">
+              <strong>{{ formatLocalDate(previous.localDate) }}</strong>
+              <span v-if="previous.rating" class="muted small">내 별점 ★ {{ previous.rating }} / 5</span>
+              <span v-if="previous.note" class="pre-line">{{ previous.note }}</span>
+            </div>
+          </RouterLink>
+        </li>
+      </ul>
     </section>
 
     <DeleteVisitDialog

@@ -61,7 +61,7 @@ public class UploadService {
         this.jobs = jobs;
     }
 
-    private record BatchRow(long id, String requestHash) {
+    private record BatchRow(long id, String requestHash, boolean imageAnalysis) {
     }
 
     private record AcceptedFile(int index, String fileName, long size, ImageInspector.Inspected image) {
@@ -70,7 +70,7 @@ public class UploadService {
     private record StoredFile(AcceptedFile file, String storageKey, String thumbnailKey) {
     }
 
-    public UploadResult upload(CurrentUser user, String idempotencyKey, List<MultipartFile> files) {
+    public UploadResult upload(CurrentUser user, String idempotencyKey, List<MultipartFile> files, boolean imageAnalysis) {
         String key = idempotencyKey == null ? null : idempotencyKey.trim();
         if (key == null || key.isEmpty() || key.length() > KEY_MAX) {
             throw ApiException.validation("Idempotency-Key 헤더(1~100자)가 필요합니다.");
@@ -87,7 +87,7 @@ public class UploadService {
 
         Optional<BatchRow> existing = findBatch(user.id(), key);
         if (existing.isPresent()) {
-            return replay(user.id(), existing.get(), requestHash);
+            return replay(user.id(), existing.get(), requestHash, imageAnalysis);
         }
 
         List<AcceptedFile> accepted = new ArrayList<>();
@@ -110,13 +110,13 @@ public class UploadService {
             for (AcceptedFile file : accepted) {
                 stored.add(store(user.id(), file, contents.get(file.index())));
             }
-            UploadResponse response = tx.execute(status -> persist(user.id(), key, requestHash, stored, rejected));
+            UploadResponse response = tx.execute(status -> persist(user.id(), key, requestHash, stored, rejected, imageAnalysis));
             return new UploadResult(response, true);
         } catch (DuplicateKeyException e) {
             // A concurrent request with the same key won the race; answer as a replay of that batch.
             deleteQuietly(stored);
             BatchRow winner = findBatch(user.id(), key).orElseThrow(() -> e);
-            return replay(user.id(), winner, requestHash);
+            return replay(user.id(), winner, requestHash, imageAnalysis);
         } catch (Throwable e) {
             // Includes Errors such as OutOfMemoryError: written files are removed, then the original is rethrown.
             deleteQuietly(stored);
@@ -152,17 +152,18 @@ public class UploadService {
     }
 
     private UploadResponse persist(long userId, String key, String requestHash, List<StoredFile> stored,
-                                  List<RejectedFile> rejected) {
+                                  List<RejectedFile> rejected, boolean imageAnalysis) {
         LocalDateTime now = Inputs.nowUtc();
         long batchId = Db.insert(jdbc.sql("""
-                        INSERT INTO upload_batch (user_id, idempotency_key, request_hash, status, created_at)
-                        VALUES (:u, :k, :h, :s, :now)
+                        INSERT INTO upload_batch (user_id, idempotency_key, request_hash, status, created_at, image_analysis)
+                        VALUES (:u, :k, :h, :s, :now, :image)
                         """)
                 .param("u", userId)
                 .param("k", key)
                 .param("h", requestHash)
                 .param("s", "QUEUED")
-                .param("now", now));
+                .param("now", now)
+                .param("image", imageAnalysis));
         List<PhotoDto> acceptedPhotos = new ArrayList<>();
         int order = 0;
         for (StoredFile file : stored) {
@@ -192,8 +193,8 @@ public class UploadService {
     }
 
     /** Same key: identical files replay the batch (200), anything else is 409. */
-    private UploadResult replay(long userId, BatchRow batch, String requestHash) {
-        if (!batch.requestHash().equals(requestHash)) {
+    private UploadResult replay(long userId, BatchRow batch, String requestHash, boolean imageAnalysis) {
+        if (!batch.requestHash().equals(requestHash) || batch.imageAnalysis() != imageAnalysis) {
             throw ApiException.idempotencyConflict();
         }
         List<PhotoDto> accepted = photos.byBatch(userId, batch.id());
@@ -207,10 +208,10 @@ public class UploadService {
     }
 
     private Optional<BatchRow> findBatch(long userId, String key) {
-        return jdbc.sql("SELECT id, request_hash FROM upload_batch WHERE user_id = :u AND idempotency_key = :k")
+        return jdbc.sql("SELECT id, request_hash, image_analysis FROM upload_batch WHERE user_id = :u AND idempotency_key = :k")
                 .param("u", userId)
                 .param("k", key)
-                .query((rs, n) -> new BatchRow(rs.getLong("id"), rs.getString("request_hash")))
+                .query((rs, n) -> new BatchRow(rs.getLong("id"), rs.getString("request_hash"), rs.getBoolean("image_analysis")))
                 .optional();
     }
 

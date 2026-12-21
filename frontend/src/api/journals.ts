@@ -1,0 +1,45 @@
+import { apiRequest, isApiError } from './client'
+
+export const MOODS = [
+  { value: 'JOYFUL', icon: '☺️', label: '즐거움' },
+  { value: 'CALM', icon: '🌿', label: '편안함' },
+  { value: 'EXCITED', icon: '✨', label: '설렘' },
+  { value: 'NEUTRAL', icon: '😐', label: '보통' },
+  { value: 'DISAPPOINTED', icon: '😔', label: '아쉬움' },
+  { value: 'TIRED', icon: '😴', label: '피곤함' },
+] as const
+
+export type Mood = (typeof MOODS)[number]['value']
+
+export interface Journal {
+  localDate: string
+  version: number
+  title: string | null
+  body: string | null
+  mood: Mood | null
+}
+
+type JournalUpdate = Omit<Journal, 'localDate' | 'version'> & { version: number | null }
+
+export const moodFor = (value: Mood | null | undefined) => MOODS.find((mood) => mood.value === value)
+
+export function listJournals(query: { from?: string; to?: string }, signal?: AbortSignal) {
+  return apiRequest<Journal[]>('GET', '/journals', { query, signal })
+}
+
+export async function getJournal(date: string, signal?: AbortSignal) {
+  try {
+    return await apiRequest<Journal>('GET', `/journals/${date}`, { signal })
+  } catch (error) {
+    if (isApiError(error, 'NOT_FOUND')) return null
+    throw error
+  }
+}
+
+export function saveJournal(date: string, json: JournalUpdate, signal?: AbortSignal) {
+  return apiRequest<Journal>('PUT', `/journals/${date}`, { json, signal })
+}
+
+export function deleteJournal(date: string, version: number, signal?: AbortSignal) {
+  return apiRequest<void>('DELETE', `/journals/${date}`, { query: { version }, signal })
+}

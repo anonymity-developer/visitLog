@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page-head">
-    <p class="crumb"><RouterLink to="/">사진 올리기</RouterLink> / 업로드 #{{ batchId }}</p>
+    <p class="crumb"><RouterLink to="/upload">사진 올리기</RouterLink> / 업로드 #{{ batchId }}</p>
     <h1>방문 초안</h1>
     <p v-if="batch?.editable">
       사진 {{ batch.photoCount }}장 · 초안 {{ drafts.length }}개 (확정 {{ confirmedCount }}, 편집 중 {{ openDrafts.length }})
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
     title="업로드를 찾을 수 없어요"
     description="삭제됐거나 다른 사용자의 업로드일 수 있어요. 오른쪽 위 사용자를 확인해 주세요."
   >
-    <RouterLink to="/" class="button">사진 올리기로</RouterLink>
+    <RouterLink to="/upload" class="button">사진 올리기로</RouterLink>
   </StateMessage>
   <StateMessage v-else-if="state === 'error'" kind="error" title="초안을 불러오지 못했어요" :description="loadError" @retry="loadAll" />
 
@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
       title="남은 초안이 없어요"
       description="방문을 삭제하면 사진과 원본 초안도 함께 지워져요. 다시 기록하려면 사진을 새로 올려 주세요."
     >
-      <RouterLink to="/" class="button">사진 올리기</RouterLink>
+      <RouterLink to="/upload" class="button">사진 올리기</RouterLink>
     </StateMessage>
 
     <div class="draft-list">

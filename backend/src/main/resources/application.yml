@@ -6,6 +6,10 @@ spring:
     username: visitlog
   flyway:
     locations: classpath:db/migration
+  task:
+    scheduling:
+      pool:
+        size: 2
   servlet:
     multipart:
       max-file-size: 10MB

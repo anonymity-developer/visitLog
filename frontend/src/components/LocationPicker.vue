@@ -7,6 +7,7 @@ import { createTileLayer, DEFAULT_CENTER, DEFAULT_ZOOM } from './leaflet'
 const props = defineProps<{
   latitude: number | null
   longitude: number | null
+  preview?: { latitude: number; longitude: number } | null
 }>()
 
 const emit = defineEmits<{ change: [latitude: number | null, longitude: number | null] }>()
@@ -14,6 +15,7 @@ const emit = defineEmits<{ change: [latitude: number | null, longitude: number |
 const container = ref<HTMLDivElement | null>(null)
 let map: L.Map | null = null
 let marker: L.CircleMarker | null = null
+let previewMarker: L.CircleMarker | null = null
 
 function syncMarker() {
   if (!map) return
@@ -27,6 +29,17 @@ function syncMarker() {
   else marker = L.circleMarker(position, { radius: 9, color: '#1f5a3a', weight: 3, fillColor: '#3f8d5d', fillOpacity: 0.85 }).addTo(map)
 }
 
+function showPreview() {
+  if (!map) return
+  previewMarker?.remove()
+  previewMarker = null
+  if (!props.preview) return
+  const position = L.latLng(props.preview.latitude, props.preview.longitude)
+  previewMarker = L.circleMarker(position, { radius: 10, color: '#634098', dashArray: '3 3', fill: false,
+    interactive: false }).addTo(map)
+  map.setView(position, 15)
+}
+
 onMounted(async () => {
   if (!container.value) return
   map = L.map(container.value, { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM })
@@ -37,16 +50,19 @@ onMounted(async () => {
   })
   syncMarker()
   if (props.latitude !== null && props.longitude !== null) map.setView([props.latitude, props.longitude], 15)
+  showPreview()
   await nextTick()
   map.invalidateSize()
 })
 
 watch(() => [props.latitude, props.longitude], syncMarker)
+watch(() => props.preview, showPreview)
 
 onBeforeUnmount(() => {
   map?.remove()
   map = null
   marker = null
+  previewMarker = null
 })
 </script>
 

@@ -13,12 +13,13 @@ function onUserChange(event: Event) {
 <template>
   <div class="shell">
     <header class="header">
-      <RouterLink to="/" class="wordmark">VisitLog</RouterLink>
+      <RouterLink to="/" class="wordmark" aria-label="VisitLog 홈">VisitLog<span aria-hidden="true">.</span></RouterLink>
       <nav class="nav" aria-label="주요 화면">
-        <RouterLink to="/" class="nav-link" exact-active-class="is-active">사진 올리기</RouterLink>
+        <RouterLink to="/" class="nav-link" exact-active-class="is-active">기록장</RouterLink>
         <RouterLink to="/timeline" class="nav-link" active-class="is-active">타임라인</RouterLink>
         <RouterLink to="/map" class="nav-link" active-class="is-active">지도</RouterLink>
       </nav>
+      <RouterLink to="/upload" class="button button-primary header-upload">사진 올리기</RouterLink>
       <label class="user-switch">
         <span class="sr-only">현재 사용자</span>
         <select :value="userId" @change="onUserChange">

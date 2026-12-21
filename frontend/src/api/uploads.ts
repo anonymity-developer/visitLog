@@ -4,6 +4,7 @@ import { API_BASE, ApiRequestError, apiRequest, networkError, parseErrorBody, ty
 
 export interface UploadOptions {
   idempotencyKey: string
+  imageAnalysis?: boolean
   onProgress?: (ratio: number) => void
   signal?: AbortSignal
 }
@@ -16,6 +17,7 @@ export function uploadPhotos(files: File[], options: UploadOptions): Promise<Api
   return new Promise((resolve, reject) => {
     const form = new FormData()
     for (const file of files) form.append('photos', file, file.name)
+    if (options.imageAnalysis) form.append('imageAnalysis', 'true')
 
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${API_BASE}/uploads`)
@@ -47,6 +49,9 @@ export function uploadPhotos(files: File[], options: UploadOptions): Promise<Api
 
 export const getUploadBatch = (batchId: number, signal?: AbortSignal) =>
   apiRequest<UploadBatch>('GET', `/uploads/${batchId}`, { signal })
+
+export const getAnalysisCapabilities = (signal?: AbortSignal) =>
+  apiRequest<{ imageHints: boolean }>('GET', '/analysis/capabilities', { signal })
 
 export const startAnalysis = (batchId: number, signal?: AbortSignal) =>
   apiRequest<UploadBatch>('POST', `/uploads/${batchId}/analysis`, { signal })

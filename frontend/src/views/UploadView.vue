@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
-import { getUploadBatch, uploadPhotos } from '../api/uploads'
+import { getAnalysisCapabilities, getUploadBatch, uploadPhotos } from '../api/uploads'
 import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import { ANALYSIS_POLL_MS, analysisStatusLabel, isAnalysisActive } from '../composables/analysisStatus'
@@ -18,6 +18,8 @@ const MAX_TOTAL_BYTES = 59 * 1024 * 1024 // server limit is 60MB; keep headroom 
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const files = ref<File[]>([])
+const imageHintsAvailable = ref(false)
+const imageAnalysis = ref(false)
 // One key per selected file set: retrying the same selection after a network failure reuses it,
 // so the server can replay the first response instead of creating a second batch.
 const idempotencyKey = ref(newIdempotencyKey())
@@ -77,6 +79,7 @@ function formatBytes(bytes: number): string {
 function onFilesChosen(event: Event) {
   const input = event.target as HTMLInputElement
   files.value = Array.from(input.files ?? [])
+  imageAnalysis.value = false
   idempotencyKey.value = newIdempotencyKey()
   outcome.value = null
   notice.value = null
@@ -84,6 +87,7 @@ function onFilesChosen(event: Event) {
 
 function clearSelection() {
   files.value = []
+  imageAnalysis.value = false
   idempotencyKey.value = newIdempotencyKey()
   if (fileInput.value) fileInput.value.value = ''
 }
@@ -106,6 +110,7 @@ async function upload() {
   try {
     const { status, data } = await uploadPhotos(files.value, {
       idempotencyKey: idempotencyKey.value,
+      imageAnalysis: imageHintsAvailable.value && imageAnalysis.value,
       onProgress: (ratio) => (progress.value = ratio),
       signal: abortController.signal,
     })
@@ -134,6 +139,14 @@ async function upload() {
 function cancelUpload() {
   abortController?.abort()
 }
+
+onMounted(async () => {
+  try {
+    imageHintsAvailable.value = (await getAnalysisCapabilities(requests.signal)).imageHints
+  } catch {
+    imageHintsAvailable.value = false
+  }
+})
 
 async function loadBatchInfo(batchId: number) {
   if (loadingBatches.has(batchId)) return
@@ -225,6 +238,14 @@ onBeforeUnmount(() => {
       <ul v-if="warnings.length" class="warning-list">
         <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
       </ul>
+    </div>
+
+    <div v-if="imageHintsAvailable && files.length" class="notice image-analysis-choice">
+      <label>
+        <input v-model="imageAnalysis" type="checkbox" :disabled="uploading" @change="idempotencyKey = newIdempotencyKey()" />
+        <strong>사진 속 간판과 장소 유형도 읽기</strong>
+      </label>
+      <p class="small muted">선택하면 이 업로드의 대표 썸네일을 최대 4장 OpenAI에 보내요. 촬영 메타데이터와 파일 이름은 보내지 않아요.</p>
     </div>
 
     <div v-if="uploading" class="progress" role="status" aria-live="polite">
