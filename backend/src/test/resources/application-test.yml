@@ -1,0 +1,14 @@
+# Tests run without Docker: H2 in MySQL mode with the same Flyway migrations (V1, V2).
+# DATABASE_TO_LOWER is intentionally not set: all app SQL uses unquoted identifiers, which H2 folds
+# consistently, and Flyway manages its own (quoted) history table. This keeps Flyway on its default H2 path
+# and avoids schema/table name case mismatches for flyway_schema_history.
+spring:
+  datasource:
+    url: jdbc:h2:mem:visitlog;MODE=MySQL;NON_KEYWORDS=USER,VALUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+visitlog:
+  storage:
+    dir: target/test-storage/${random.uuid}

@@ -1,0 +1,31 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
+    {
+      path: '/uploads/:batchId(\\d+)',
+      name: 'drafts',
+      component: () => import('./views/DraftsView.vue'),
+      props: (route) => ({ batchId: Number(route.params.batchId) }),
+      meta: { title: '방문 초안' },
+    },
+    { path: '/timeline', name: 'timeline', component: () => import('./views/TimelineView.vue'), meta: { title: '타임라인' } },
+    { path: '/map', name: 'map', component: () => import('./views/MapView.vue'), meta: { title: '지도' } },
+    {
+      path: '/visits/:visitId(\\d+)',
+      name: 'visit',
+      component: () => import('./views/VisitDetailView.vue'),
+      props: (route) => ({ visitId: Number(route.params.visitId) }),
+      meta: { title: '방문 상세' },
+    },
+    { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: '없는 페이지' } },
+  ],
+  scrollBehavior: () => ({ top: 0 }),
+})
+
+router.afterEach((to) => {
+  const title = typeof to.meta.title === 'string' ? to.meta.title : ''
+  document.title = title ? `${title} | VisitLog` : 'VisitLog'
+})

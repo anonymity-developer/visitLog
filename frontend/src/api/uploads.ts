@@ -1,0 +1,57 @@
+import type { Draft, MovePhotosRequest, UploadBatch, UploadResponse } from '../types/api'
+import { getCurrentUserId } from '../composables/useCurrentUser'
+import { API_BASE, ApiRequestError, apiRequest, networkError, parseErrorBody, type ApiResponse } from './client'
+
+export interface UploadOptions {
+  idempotencyKey: string
+  onProgress?: (ratio: number) => void
+  signal?: AbortSignal
+}
+
+/**
+ * POST /api/v1/uploads (multipart `photos`). Uses XHR because fetch cannot report upload progress.
+ * Resolves with status 202 (new batch) or 200 (same key and files replayed).
+ */
+export function uploadPhotos(files: File[], options: UploadOptions): Promise<ApiResponse<UploadResponse>> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    for (const file of files) form.append('photos', file, file.name)
+
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${API_BASE}/uploads`)
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('X-User-Id', String(getCurrentUserId()))
+    xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey)
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && options.onProgress) options.onProgress(event.loaded / event.total)
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve({ status: xhr.status, data: JSON.parse(xhr.responseText) as UploadResponse })
+        } catch {
+          reject(new ApiRequestError(xhr.status, { code: 'UNKNOWN', message: '응답을 읽지 못했어요.' }))
+        }
+        return
+      }
+      reject(new ApiRequestError(xhr.status, parseErrorBody(xhr.status, xhr.responseText)))
+    }
+    xhr.onerror = () => reject(networkError())
+    xhr.onabort = () => reject(new DOMException('Upload aborted', 'AbortError'))
+
+    options.signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.send(form)
+  })
+}
+
+export const getUploadBatch = (batchId: number, signal?: AbortSignal) =>
+  apiRequest<UploadBatch>('GET', `/uploads/${batchId}`, { signal })
+
+export const listDrafts = (batchId: number, signal?: AbortSignal) =>
+  apiRequest<Draft[]>('GET', `/uploads/${batchId}/drafts`, { signal })
+
+export const createDraft = (batchId: number) => apiRequest<Draft>('POST', `/uploads/${batchId}/drafts`, { json: {} })
+
+export const movePhotos = (batchId: number, request: MovePhotosRequest) =>
+  apiRequest<Draft[]>('POST', `/uploads/${batchId}/drafts/move`, { json: request })

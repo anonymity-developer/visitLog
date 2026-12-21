@@ -1,0 +1,128 @@
+// Phase 1 API contract. Source of truth: docs/data-api.md "1단계 확정 계약".
+// Owned by the main agent; change it together with the doc and the backend.
+
+export type DraftStatus = 'OPEN' | 'CONFIRMED'
+
+export interface ApiError {
+  code:
+    | 'UNAUTHORIZED'
+    | 'NOT_FOUND'
+    | 'VALIDATION'
+    | 'PAYLOAD_TOO_LARGE'
+    | 'VERSION_CONFLICT'
+    | 'IDEMPOTENCY_CONFLICT'
+    | 'DRAFT_CONFIRMED'
+    | 'METHOD_NOT_ALLOWED'
+    | 'NOT_ACCEPTABLE'
+    | 'INTERNAL_ERROR'
+    | string
+  message: string
+  details?: unknown[]
+}
+
+export interface Photo {
+  id: number
+  fileName: string
+  width: number
+  height: number
+  thumbnailUrl: string
+}
+
+export interface Place {
+  id: number
+  name: string
+  latitude: number | null
+  longitude: number | null
+}
+
+export interface Draft {
+  id: number
+  batchId: number
+  version: number
+  status: DraftStatus
+  localDate: string | null // YYYY-MM-DD
+  localTime: string | null // HH:mm
+  place: Place | null
+  companion: string | null
+  note: string | null
+  photos: Photo[]
+  visitId: number | null
+}
+
+export interface Visit {
+  id: number
+  localDate: string
+  localTime: string | null
+  place: Place | null
+  companion: string | null
+  note: string | null
+  photos: Photo[]
+  sourceDraftId: number
+}
+
+export interface MapPinVisit {
+  id: number
+  localDate: string
+  localTime: string | null
+  coverThumbnailUrl: string | null
+}
+
+export interface MapPin {
+  place: Place
+  visitCount: number
+  visits: MapPinVisit[]
+}
+
+export interface RejectedFile {
+  index: number
+  fileName: string
+  code: 'UNSUPPORTED_TYPE' | 'DECODE_FAILED' | 'EMPTY_FILE' | string
+  message: string
+}
+
+export interface UploadResponse {
+  batchId: number
+  accepted: Photo[]
+  rejected: RejectedFile[]
+  draftIds: number[]
+}
+
+export interface UploadBatch {
+  batchId: number
+  status: 'READY'
+  photoCount: number
+  draftCount: number
+  openDraftCount: number
+  createdAt: string
+}
+
+export interface MovePhotosRequest {
+  photoIds: number[]
+  targetDraftId: number
+  targetVersion: number
+}
+
+export interface UpdateDraftRequest {
+  version: number
+  localDate: string | null
+  localTime: string | null
+  placeId: number | null
+  companion: string | null
+  note: string | null
+}
+
+export interface ConfirmDraftRequest {
+  version: number
+}
+
+export interface CreatePlaceRequest {
+  name: string
+  latitude: number | null
+  longitude: number | null
+}
+
+export interface VisitQuery {
+  from?: string
+  to?: string
+  placeId?: number
+}

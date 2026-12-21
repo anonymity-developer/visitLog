@@ -28,6 +28,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/visitlog
       SPRING_DATASOURCE_USERNAME: visitlog
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Copy .env.example to .env}
+      VISITLOG_STORAGE_DIR: /data/photos
+    volumes:
+      - photo-data:/data/photos
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     depends_on:
@@ -57,3 +60,4 @@ services:
 
 volumes:
   mysql-data:
+  photo-data:

@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/actuator/health': { target, changeOrigin: true },
+        '/api': { target, changeOrigin: true },
       },
     },
   }

@@ -10,7 +10,9 @@ RUN mvn -B package
 FROM eclipse-temurin:21-jre-alpine
 RUN apk add --no-cache curl \
     && addgroup -S visitlog \
-    && adduser -S -G visitlog visitlog
+    && adduser -S -G visitlog visitlog \
+    && mkdir -p /data/photos \
+    && chown visitlog:visitlog /data/photos
 WORKDIR /app
 COPY --from=build --chown=visitlog:visitlog /workspace/target/visitlog-api.jar ./visitlog-api.jar
 USER visitlog
