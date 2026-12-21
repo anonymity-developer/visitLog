@@ -57,6 +57,8 @@ npm run dev
 
 PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWORD = 'visitlog_local_dev'` 설정 후 `.\mvnw.cmd spring-boot:run`을 사용합니다. 호스트의 DB 포트를 변경했다면 `SPRING_DATASOURCE_URL`에도 같은 포트를 지정합니다.
 
+DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본으로 켜집니다. 호스트에서 켜려면 `VISITLOG_STORAGE_CLEANUP_ENABLED=true`를 지정하되, 저장소 폴더를 다른 DB와 함께 쓰지 않을 때만 사용합니다.
+
 ### 검증
 
 | 검증 | 명령 |
