@@ -1,0 +1,161 @@
+:root {
+  font-family: "Pretendard Variable", Pretendard, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  color: #202c24;
+  background: #f7f8f3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  width: min(100% - 2.5rem, 52rem);
+  margin-inline: auto;
+  padding-bottom: 3rem;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.5rem;
+  border-bottom: 1px solid #d9e1d5;
+}
+
+.wordmark {
+  color: #28523a;
+  font-size: 1.125rem;
+  font-weight: 780;
+  letter-spacing: -0.04em;
+}
+
+.environment,
+.connection code,
+.status p {
+  color: #516155;
+}
+
+.environment {
+  font-size: 0.8125rem;
+}
+
+.intro {
+  padding-block: clamp(3.25rem, 9vw, 6.5rem) clamp(2rem, 5vw, 3.5rem);
+}
+
+.intro h1 {
+  margin: 0;
+  color: #214a34;
+  font-size: clamp(3rem, 8vw, 5.25rem);
+  font-weight: 760;
+  letter-spacing: -0.09em;
+  line-height: 1.1;
+}
+
+.intro p {
+  max-width: 32rem;
+  margin: 1rem 0 0;
+  color: #46594c;
+  font-size: clamp(1rem, 2.25vw, 1.2rem);
+  line-height: 1.75;
+  word-break: keep-all;
+}
+
+.connection {
+  max-width: 36rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  background: #fff;
+  border: 1px solid #d9e1d5;
+  border-radius: 1.375rem;
+  box-shadow: 0 12px 35px #2035260b;
+}
+
+.connection-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.connection h2 {
+  margin: 0 0 0.375rem;
+  font-size: 1.125rem;
+}
+
+.connection code {
+  font-size: 0.8125rem;
+}
+
+.connection button {
+  min-height: 2.75rem;
+  padding-inline: 0.875rem;
+  border: 1px solid #bdd1c1;
+  border-radius: 0.625rem;
+  background: #f2f7f2;
+  color: #244e36;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.connection button:not(:disabled):hover {
+  background: #e4f0e5;
+}
+
+.connection button:focus-visible {
+  outline: 2px solid #28523a;
+  outline-offset: 3px;
+}
+
+.connection button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.status {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: #f5f7f3;
+}
+
+.status-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #46594c;
+  font-size: 0.9rem;
+  font-weight: 740;
+}
+
+.status-label[data-state="ready"] {
+  color: #286341;
+}
+
+.status-label[data-state="unavailable"] {
+  color: #8b481d;
+}
+
+.status-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status p {
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  word-break: keep-all;
+}

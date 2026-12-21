@@ -34,9 +34,9 @@ GitHub와 Browser 활성화는 계정과 환경에 따라 결정한다. 로컬 �
 
 Codex 공식 참고 문서 [프로젝트 지침](https://developers.openai.com/codex/guides/agents-md) · [서브에이전트](https://developers.openai.com/codex/subagents) · [플러그인](https://developers.openai.com/codex/plugins)
 
-## 첫 개발 요청 예시
+## 첫 기능 구현 요청 예시
 
-> VisitLog의 Phase 0 개발 기반을 구현해. AGENTS.md와 codex.md를 적용하고, backend에게 Java 21 Spring Boot·MySQL·Compose 기반을, frontend에게 Vue 3 초기 화면과 API 환경 설정을 맡겨. 메인 에이전트가 폴더, API base URL, 환경 변수 이름을 먼저 정하고 파일 소유권을 나눠 줘. 통합 후 qa에게 기동·빌드 확인을, reviewer에게 .env와 Compose 설정을 검토해 달라고 해. 실행한 명령과 결과를 보고하고 README에 로컬 실행 방법을 반영해.
+> VisitLog의 사진 일괄 업로드 단계부터 구현해. AGENTS.md와 codex.md를 적용하고, 메인 에이전트가 문서의 업로드 API와 오류 계약을 확인해. backend에게 파일 검증·비공개 로컬 저장·업로드 상태를, frontend에게 파일 선택·배치 접수·파일별 결과 표시를 맡겨. 사진 분석 파이프라인과 방문 확정은 후속 작업이 연결할 수 있도록 경계를 정해. 마지막에 실제 파일 접수, 일부 파일 실패, 소유권 검증과 화면 동작을 확인하고 결과를 남겨.
 
 하네스를 바꾼 경우 Python 3.11 이상으로 아래 검증을 실행한다. 이 검증은 저장소 설정과 링크를 검사한다. 실제 에이전트 실행 여부는 새 Codex 세션의 서브에이전트 활동에서 확인한다.
 

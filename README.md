@@ -11,9 +11,62 @@
 - 방문 초안에서 사진 묶음, 장소, 날짜 수정 및 확정. 동행인과 메모는 선택 입력
 - 장소별 지도, 현지 방문 날짜별 타임라인, 기간·키워드 조회
 
-## 개발 상태
+## 로컬 실행
 
-현재는 기획과 설계 문서를 정리한 초기 단계입니다. Java 21, Spring Boot, Vue 3, MySQL을 기본 스택으로 삼고 Docker Compose로 로컬 개발 환경을 구성할 예정입니다.
+Java 21·Spring Boot, Vue 3·TypeScript·Vite, MySQL 8.4를 Docker Compose로 실행합니다. Maven Wrapper와 npm 잠금 파일로 빌드 환경을 맞추고, Flyway로 DB 변경 이력을 관리합니다. 현재 화면은 프런트엔드와 API, DB 준비 상태를 확인하는 개발용입니다.
+
+Docker Desktop 또는 Docker Engine과 Compose v2를 설치한 뒤 저장소 루트에서 실행합니다.
+
+```bash
+cp .env.example .env
+docker compose up --build --wait
+```
+
+PowerShell에서는 첫 명령으로 `Copy-Item .env.example .env`를 사용합니다.
+
+| 주소 | 용도 |
+| --- | --- |
+| [http://localhost:5173](http://localhost:5173) | Vue 개발 화면 |
+| [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health) | Spring Boot 상태 확인 |
+| `127.0.0.1:3306` | MySQL 개발 연결. DB와 사용자 이름은 `visitlog` |
+
+포트가 이미 사용 중이면 `.env`의 `FRONTEND_PORT`, `BACKEND_PORT`, `MYSQL_PORT`를 바꿉니다. `.env.example`은 로컬 전용 예시이며 실제 비밀번호는 `.env`로 관리합니다. MySQL 초기 계정과 비밀번호는 볼륨이 처음 만들어질 때 반영됩니다. `docker compose down`으로 종료하면 DB 볼륨은 보존됩니다.
+
+### 호스트에서 수정하면서 실행
+
+Java 21과 Node.js 24가 설치된 환경에서 MySQL만 Compose로 실행할 수 있습니다. 아래 세 블록은 각각 저장소 루트에서 실행합니다.
+
+```bash
+docker compose up -d --wait mysql
+```
+
+백엔드 터미널에서는 `.env`에 적은 MySQL 비밀번호를 지정합니다.
+
+```bash
+cd backend
+SPRING_DATASOURCE_PASSWORD=visitlog_local_dev ./mvnw spring-boot:run
+```
+
+프런트엔드는 별도 터미널에서 실행합니다.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWORD = 'visitlog_local_dev'` 설정 후 `.\mvnw.cmd spring-boot:run`을 사용합니다. 호스트의 DB 포트를 변경했다면 `SPRING_DATASOURCE_URL`에도 같은 포트를 지정합니다.
+
+### 검증
+
+| 검증 | 명령 |
+| --- | --- |
+| 백엔드 빌드·테스트 | `cd backend && ./mvnw verify` |
+| Vue 타입 검사·빌드 | `cd frontend && npm ci && npm run build` |
+| Compose 구성 확인 | `docker compose config --quiet` |
+| 기동 및 연결 검사 | 저장소 루트에서 `bash scripts/smoke.sh` 실행. Docker, curl, Python 3 필요 |
+
+스모크 검사는 MySQL 준비 상태, 백엔드 Actuator, Vue 화면 응답, Vue 개발 서버를 통한 API 프록시를 확인합니다.
 
 ## 개발 문서
 
@@ -25,3 +78,4 @@
 | [구현 및 검증 계획](docs/implementation.md) | 2인 2주 일정, 테스트, 데모, 리스크 |
 | [협업 규칙](docs/contributing.md) | 브랜치, 커밋, PR, 설정 파일 관리 |
 | [Codex 개발 환경](docs/codex-setup.md) | 서브에이전트, 개발 플러그인, 첫 작업 시작 방법 |
+| [프로젝트 평가 기준](docs/evaluation.md) | 완성도·사용성·AI 활용성·발표·팀워크 점수와 검증 증거 |
