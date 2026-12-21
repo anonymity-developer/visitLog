@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: visitlog-api
+  datasource:
+    url: jdbc:mysql://localhost:3306/visitlog
+    username: visitlog
+  flyway:
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
