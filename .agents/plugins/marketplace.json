@@ -1,0 +1,20 @@
+{
+  "name": "visitlog-local",
+  "interface": {
+    "displayName": "VisitLog Development"
+  },
+  "plugins": [
+    {
+      "name": "visitlog-dev",
+      "source": {
+        "source": "local",
+        "path": "./plugins/visitlog-dev"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

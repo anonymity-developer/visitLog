@@ -24,3 +24,4 @@
 | [데이터 모델과 API](docs/data-api.md) | 데이터 책임, 조회 기준, API 계약과 오류 |
 | [구현 및 검증 계획](docs/implementation.md) | 2인 2주 일정, 테스트, 데모, 리스크 |
 | [협업 규칙](docs/contributing.md) | 브랜치, 커밋, PR, 설정 파일 관리 |
+| [Codex 개발 환경](docs/codex-setup.md) | 서브에이전트, 개발 플러그인, 첫 작업 시작 방법 |
