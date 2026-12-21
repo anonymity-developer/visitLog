@@ -3,7 +3,7 @@
 
 import type { Photo, RejectedFile, UpdateDraftRequest } from './api'
 
-/** PATCH body without the version; the view adds the version it last loaded. */
+/** PATCH body (draft or visit) without the version; the view adds the version it last loaded. */
 export type DraftFields = Omit<UpdateDraftRequest, 'version'>
 
 export interface DemoUser {
@@ -28,7 +28,7 @@ export interface UploadOutcome {
   rejected: RejectedFile[]
 }
 
-/** Editable draft fields as bound to form inputs ('' means empty). */
+/** Editable draft or visit fields as bound to form inputs ('' means empty). */
 export interface DraftForm {
   localDate: string
   localTime: string

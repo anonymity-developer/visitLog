@@ -159,6 +159,7 @@ img {
   letter-spacing: -0.05em;
   line-height: 1.2;
   word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .page-head p {
@@ -323,25 +324,19 @@ textarea:disabled {
   min-width: 0;
 }
 
-.required,
 .optional {
   margin-left: 0.25rem;
+  color: var(--muted);
   font-size: 0.75rem;
   font-style: normal;
   font-weight: 600;
 }
 
-.required {
-  color: var(--warn);
-}
-
-.optional {
-  color: var(--muted);
-}
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  align-items: end;
   gap: 0 0.75rem;
 }
 
@@ -850,6 +845,11 @@ textarea:disabled {
   min-width: 0;
 }
 
+.place-select-row .button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .place-form {
   margin-top: 0.625rem;
   padding: 0.75rem;
@@ -876,6 +876,31 @@ textarea:disabled {
   border: 1px solid var(--line-strong);
   border-radius: 0.625rem;
   cursor: crosshair;
+}
+
+/* Dialog */
+
+.dialog {
+  width: min(100% - 2rem, 26rem);
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1.125rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: #202c2480;
+}
+
+.dialog p {
+  margin: 0.5rem 0 0;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.dialog .actions {
+  justify-content: flex-end;
 }
 
 /* Date filter */
@@ -907,6 +932,14 @@ textarea:disabled {
   font-size: 0.875rem;
 }
 
+.filter-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
 .filter-link {
   margin-left: auto;
   font-weight: 650;
@@ -922,6 +955,13 @@ textarea:disabled {
 
 .timeline-day + .timeline-day {
   margin-top: 1.5rem;
+}
+
+.timeline-undated {
+  padding: 1rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 1rem;
+  background: var(--soft);
 }
 
 .day-head {
@@ -942,7 +982,13 @@ textarea:disabled {
   cursor: pointer;
 }
 
-.day-title h2 {
+.day-head > p {
+  flex-basis: 100%;
+  margin: 0;
+  word-break: keep-all;
+}
+
+.day-head h2 {
   margin: 0;
   font-size: 1.125rem;
   letter-spacing: -0.02em;

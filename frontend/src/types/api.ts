@@ -1,4 +1,4 @@
-// Phase 1 API contract. Source of truth: docs/data-api.md "1단계 확정 계약".
+// API contract. Source of truth: docs/data-api.md "1단계 확정 계약" and "방문 수정·삭제 계약".
 // Owned by the main agent; change it together with the doc and the backend.
 
 export type DraftStatus = 'OPEN' | 'CONFIRMED'
@@ -51,7 +51,8 @@ export interface Draft {
 
 export interface Visit {
   id: number
-  localDate: string
+  version: number // send back on PATCH and DELETE
+  localDate: string | null // null: visit date unknown
   localTime: string | null
   place: Place | null
   companion: string | null
@@ -62,7 +63,7 @@ export interface Visit {
 
 export interface MapPinVisit {
   id: number
-  localDate: string
+  localDate: string | null // null: visit date unknown
   localTime: string | null
   coverThumbnailUrl: string | null
 }
@@ -103,6 +104,16 @@ export interface MovePhotosRequest {
 }
 
 export interface UpdateDraftRequest {
+  version: number
+  localDate: string | null
+  localTime: string | null
+  placeId: number | null
+  companion: string | null
+  note: string | null
+}
+
+/** Full replacement of the editable fields; null clears a value. */
+export interface UpdateVisitRequest {
   version: number
   localDate: string | null
   localTime: string | null

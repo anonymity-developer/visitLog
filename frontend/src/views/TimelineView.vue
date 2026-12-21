@@ -18,9 +18,10 @@ const state = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
 let controller: AbortController | null = null
 
-// The server already sorts by localDate, localTime (null last), id. Grouping keeps that order.
+// The server already sorts by localDate (null last), localTime (null last), id. Grouping keeps that
+// order, so visits without a date form the last group. They are only returned without a date filter.
 const groups = computed(() => {
-  const byDate = new Map<string, Visit[]>()
+  const byDate = new Map<string | null, Visit[]>()
   for (const visit of visits.value) {
     const list = byDate.get(visit.localDate)
     if (list) list.push(visit)
@@ -79,8 +80,18 @@ function showDayOnMap(date: string) {
   </StateMessage>
 
   <ol v-else class="timeline">
-    <li v-for="group in groups" :key="group.date" class="timeline-day">
-      <header class="day-head">
+    <li
+      v-for="group in groups"
+      :key="group.date ?? 'undated'"
+      class="timeline-day"
+      :class="{ 'timeline-undated': group.date === null }"
+    >
+      <header v-if="group.date === null" class="day-head">
+        <h2>{{ formatLocalDate(null) }}</h2>
+        <span class="muted small">방문 {{ group.items.length }}곳</span>
+        <p class="muted small">날짜를 모르는 방문이에요. 방문을 열어 수정하면 날짜를 넣을 수 있어요.</p>
+      </header>
+      <header v-else class="day-head">
         <button type="button" class="day-title" :title="'이 날짜만 보기'" @click="focusDay(group.date)">
           <h2>{{ formatLocalDate(group.date) }}</h2>
         </button>
