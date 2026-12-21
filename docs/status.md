@@ -11,11 +11,11 @@
 | Claude Code 하네스 | 완료 | `CLAUDE.md`, `.claude/` |
 | 개발 환경 | 완료 | Spring Boot 3.5 + Java 21, Vue 3 + Vite, MySQL 8.4, Flyway, Compose |
 | 환경 검증 | 부분 | Maven 빌드, npm 빌드, 실제 MySQL 연결, Flyway 테스트 마이그레이션은 통과. 컨테이너 3개 동시 기동(`scripts/smoke.sh`)은 Docker 없는 환경에서 미실행 |
-| 1단계 백엔드 | 코드 완료, **빌드·테스트 미실행** | 계약의 13개 엔드포인트, V1/V2 마이그레이션, MockMvc 통합 테스트 19개(H2 MySQL 모드). 작업 환경에서 Maven Central이 차단돼 컴파일도 못 함 |
-| 1단계 프런트 | 완료, 빌드 통과 | 업로드, 초안 편집, 타임라인, 지도(Leaflet + OSM 타일), 방문 상세. mock 백엔드로 브라우저 시나리오 확인 |
-| 실연동 | 미실행 | 실제 백엔드 + MySQL + 브라우저 종단 흐름은 Maven·Docker가 되는 환경에서 확인 필요 |
+| 1단계 백엔드 | 완료, 테스트 통과 | 계약의 13개 엔드포인트, V1/V2 마이그레이션, MockMvc 통합 테스트 19개(H2 MySQL 모드) 전부 통과 |
+| 1단계 프런트 | 완료, 빌드 통과 | 업로드, 초안 편집, 타임라인, 지도(Leaflet + OSM 타일), 방문 상세. 실제 백엔드로 브라우저 시나리오 확인 |
+| 실연동 | H2로 확인, MySQL 미실행 | 실제 Spring Boot(H2) + Vite 프록시 + 브라우저로 종단 흐름 통과. MySQL 8.4는 Docker가 되는 환경에서 확인 필요 |
 
-정리하면 1단계 코드는 양쪽 다 작성됐고 프런트는 검증됐다. 백엔드는 한 번도 컴파일되지 않았으므로, 다음 작업자가 가장 먼저 `./mvnw verify`를 돌려야 한다.
+정리하면 1단계는 실제 백엔드와 브라우저로 끝까지 동작을 확인했다. 남은 검증은 MySQL 8.4에서의 마이그레이션·실행(Docker smoke)이다.
 
 ## 구현 단계
 
@@ -42,15 +42,17 @@
 | 업로드 파일 검사(`ImageInspector`) 단독 javac 하네스 | 통과. 정상 JPEG/PNG 접수, 텍스트·확장자 위조 `UNSUPPORTED_TYPE`, 헤더만·잘린 파일 `DECODE_FAILED`, 빈 파일 `EMPTY_FILE`, 2만×2만 헤더 PNG 거부, 썸네일 EXIF 제거 |
 | 프런트·백엔드 계약 교차 확인, SQL 식별자 대조 | 불일치 없음 |
 | 리뷰 | 높음 0건. 중간 3건(초안 version 우회, 대형 이미지 메모리, 413 대신 연결 끊김) 수정 완료 |
-| 백엔드 `./mvnw verify` | **미실행** (Maven Central 차단) |
-| MySQL 8.4 마이그레이션, Docker smoke, 실서버 413, 실브라우저 종단 흐름 | **미실행** (Docker 데몬 없음) |
+| 백엔드 `./mvnw verify` | 통과. 테스트 19개, 실패 0 |
+| 실제 백엔드(H2) + Vite + Playwright 종단 흐름 37개 | 통과. 합성 JPEG 6장 + 잘못된 파일 3개 업로드 → 3+3 분리 → 같은 장소 두 날짜 확정 → 지도 핀 1개(방문 2)·타임라인 카드 → 날짜 필터 공유 → 사용자 B 404 → 360px 레이아웃 |
+| 실제 Tomcat 413 | 11MB 파일이 백엔드 직접(:8080)·Vite 프록시(:5173) 모두 413 |
+| API 직접 확인 | 확정 3회 → 201, 200, 200 같은 방문 id. 사용자 2의 확정·배치·썸네일·방문 조회와 `?u=2` 썸네일 모두 404. 썸네일에 EXIF 없음 |
+| MySQL 8.4 마이그레이션, Docker smoke | **미실행** (작업 환경에 Docker 데몬 없음) |
 
 ## 다음 작업 (순서대로)
 
-1. Maven이 되는 환경(로컬 PC 등)에서 `cd backend && ./mvnw verify`. 컴파일·테스트 실패를 고친다. 리뷰어가 짚은 위험: H2 + Flyway 조합, `Db.insert`의 생성 키 처리.
-2. `cp .env.example .env && bash scripts/smoke.sh`로 MySQL 8.4에서 V1/V2 적용 확인.
-3. 실제 서버로 종단 흐름: 이틀치 샘플 6장 업로드 → 초안 분리 → 같은 장소를 두 날짜로 확정 → 지도 핀 1개(방문 2)·타임라인 2건 → 날짜 필터 → 사용자 2로 전환해 404. 11MB 파일로 413 확인. 화면 캡처를 `docs/evaluation.md` 증거로 남긴다.
-4. 남은 1단계 공백: 방문 수정·삭제(`PATCH`/`DELETE /visits/{id}`), 동시 확정 테스트, 고아 파일 정리 작업.
+1. Docker가 되는 로컬 PC에서 `cp .env.example .env && bash scripts/smoke.sh`로 MySQL 8.4에서 V1/V2 적용과 기동 확인. MySQL 생성 키(`GENERATED_KEY`) 처리도 이때 실제로 검증된다.
+2. 같은 환경에서 브라우저로 대표 흐름을 한 번 돌리고 화면 캡처를 `docs/evaluation.md` 증거로 남긴다.
+3. 남은 1단계 공백: 방문 수정·삭제(`PATCH`/`DELETE /visits/{id}`), 동시 확정 테스트, 고아 파일 정리 작업.
 
 ## 2~3단계 선행 확인
 
@@ -62,7 +64,7 @@
 
 ## 알려진 공백
 
-- 백엔드 빌드·테스트와 Docker 컨테이너 기동 검증(`scripts/smoke.sh`) 미실행
+- MySQL 8.4 실행과 Docker 컨테이너 기동 검증(`scripts/smoke.sh`) 미실행
 - 썸네일이 EXIF 회전값을 무시함(세로 사진이 눕혀 보임). 2단계 EXIF 추출에서 처리
 - 디코더 경고가 하나라도 나면 거부함. 실제 휴대폰 사진으로 거부율 확인 필요
 - Codex 플러그인 활성화와 서브에이전트 실동작 미검증
