@@ -63,6 +63,13 @@ export function formatDayHeading(date: string | null): string {
   return `${sameYear ? '' : `${year}년 `}${month}월 ${day}일 ${WEEKDAYS[weekday]}요일`
 }
 
+/** "12월" month heading, with the year when it is not this year. */
+export function formatMonthHeading(date: string): string {
+  if (!DATE_PATTERN.test(date)) return '날짜 미정'
+  const [year, month] = date.split('-').map(Number)
+  return `${year === new Date().getFullYear() ? '' : `${year}년 `}${month}월`
+}
+
 /** "12월 20일" short date. */
 export function formatShortDate(date: string | null): string {
   if (!date || !DATE_PATTERN.test(date)) return '날짜 미정'
