@@ -59,7 +59,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="location-picker">
-    <div ref="container" class="mini-map" role="application" aria-label="지도에서 위치를 눌러 좌표 지정"></div>
+    <div ref="container" class="mini-map" data-vaul-no-drag role="application" aria-label="지도에서 위치를 눌러 좌표 지정"></div>
     <p class="small muted">
       <template v-if="latitude !== null && longitude !== null">
         좌표 {{ latitude.toFixed(5) }}, {{ longitude.toFixed(5) }}

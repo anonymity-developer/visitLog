@@ -17,32 +17,7 @@ const options = [
 </template>
 
 <style scoped>
-.order-options {
-  display: inline-flex;
-  width: fit-content;
-  align-items: center;
-  gap: 0.15rem;
-  padding: 0.2rem;
-  border: 1px solid var(--line);
-  border-radius: 0.8rem;
-  background: var(--surface-soft, #f6f1e9);
-}
-
-.order-options button {
-  min-height: 2.75rem;
-  padding: 0.35rem 0.75rem;
-  border: 0;
-  border-radius: 0.55rem;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.order-options button[aria-pressed='true'] {
-  background: var(--surface, white);
-  color: var(--ink, #242421);
-  font-weight: 700;
-  box-shadow: 0 1px 3px #0002;
-}
+.order-options { display: inline-grid; grid-auto-flow: column; gap: 2px; width: fit-content; padding: 3px; border: 0; border-radius: 12px; background: var(--fill-strong); }
+.order-options button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text-3); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.order-options button[aria-pressed='true'] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(2, 32, 71, .1); }
 </style>

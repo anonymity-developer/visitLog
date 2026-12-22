@@ -62,7 +62,7 @@ onBeforeUnmount(() => controller?.abort())
 <style scoped>
 .external-rating {
   margin-block: 0.75rem;
-  border-inline-start: 2px solid var(--border, #d7cfc1);
+  border-inline-start: 0; padding: 12px 14px; border-radius: 14px; background: var(--fill);
   padding-inline-start: 0.65rem;
 }
 .rating-attribution {

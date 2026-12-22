@@ -82,17 +82,17 @@ watch(order, () => void reset(), { immediate: true })
 .journal-entry {
   display: block;
   min-width: 0;
-  padding: 1rem 1.125rem;
-  border: 1px solid var(--line);
-  border-radius: .8rem;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: var(--r-card, 20px);
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-.journal-entry:hover {
-  border-color: var(--line-strong);
+.journal-entry:active {
+  transform: scale(.98);
 }
 
 .journal-entry-date {

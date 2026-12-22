@@ -223,7 +223,7 @@ onBeforeUnmount(() => controller?.abort())
 .day-layout > * { min-width: 0; margin-bottom: 0; }
 .day-heading, .day-date { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; }
 .day-heading { justify-content: space-between; }
-.day-date input { padding: .45rem; }
+.day-date input { padding: 0 14px; min-height: 44px; }
 .journal-weather { margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
 .journal-weather h3 { margin: 0 0 0.35rem; font-size: 1rem; }
 .journal-weather p { margin: 0; }
@@ -236,8 +236,8 @@ onBeforeUnmount(() => controller?.abort())
 .moods { display: flex; flex-wrap: wrap; gap: .4rem; }
 .mood-choice { position: relative; }
 .mood-choice input { position: absolute; opacity: 0; }
-.mood-choice > span { display: inline-flex; align-items: center; gap: .3rem; min-height: 44px; padding: .35rem .6rem; border: 1px solid #c5b9ae; border-radius: 999px; cursor: pointer; }
-.mood-choice input:checked + span { border-color: #a75520; background: #fde9d1; color: #733519; }
+.mood-choice > span { display: inline-flex; align-items: center; gap: .3rem; min-height: 44px; padding: .35rem .9rem; border: 0; border-radius: 999px; background: var(--fill); color: var(--text-2); font-weight: 600; cursor: pointer; transition: transform .12s; }
+.mood-choice input:checked + span { background: var(--text); color: #fff; }
 .mood-choice input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
 @media (min-width: 780px) { .day-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
 </style>

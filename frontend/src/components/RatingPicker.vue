@@ -17,13 +17,15 @@ const rating = defineModel<number | null>({ required: true })
 </template>
 
 <style scoped>
-.rating { margin: 0 0 1rem; padding: 0; border: 0; }
-.rating legend { padding: 0; font-weight: 600; }
-.choices { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
-.choice { display: grid; place-items: center; position: relative; cursor: pointer; min-width: 2.75rem; min-height: 2.75rem; }
+.rating { margin: 20px 0 0; padding: 0; border: 0; }
+.rating legend { padding: 0; margin-bottom: 6px; color: var(--text-2); font-size: 14px; font-weight: 600; }
+.choices { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.choice { display: grid; place-items: center; position: relative; cursor: pointer; min-width: 44px; min-height: 44px; }
 .choice input { position: absolute; opacity: 0; }
-.choice span { font-size: 1.65rem; color: #85786a; }
-.choice .filled { color: #a75520; }
-.choice:focus-within { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
-.rating:disabled { opacity: .65; }
+.choice span { font-size: 34px; line-height: 1; color: var(--fill-strong); transition: transform .12s, color .12s; }
+.choice .filled { color: var(--star); }
+.choice:active span { transform: scale(.88); }
+.choice:focus-within { outline: 3px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 2px; border-radius: 10px; }
+.choices .link-button { margin-left: 8px; color: var(--text-3); }
+.rating:disabled { opacity: .55; }
 </style>

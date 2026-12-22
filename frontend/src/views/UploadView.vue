@@ -256,8 +256,8 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="actions">
-      <button type="button" class="button button-primary" :disabled="files.length === 0 || uploading || blockers.length > 0" @click="upload">
-        {{ uploading ? '올리는 중…' : '올리기' }}
+      <button type="button" class="button button-primary button-cta" :disabled="files.length === 0 || uploading || blockers.length > 0" @click="upload">
+        {{ uploading ? '올리는 중…' : files.length ? `사진 ${files.length}장 올리기` : '사진을 골라 주세요' }}
       </button>
       <button v-if="uploading" type="button" class="button" @click="cancelUpload">취소</button>
       <button v-else-if="files.length > 0" type="button" class="button" @click="clearSelection">선택 지우기</button>
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
         {{ recentStatus(outcome.batchId, outcome.accepted.length, outcome.rejected.length) }}
       </p>
       <div class="actions">
-        <RouterLink :to="`/uploads/${outcome.batchId}`" class="button button-primary">
+        <RouterLink :to="`/uploads/${outcome.batchId}`" class="button button-primary button-cta">
           {{ typeof outcomeBatch === 'object' && outcomeBatch.editable ? '초안 보기' : '분석 상태 보기' }}
         </RouterLink>
       </div>

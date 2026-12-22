@@ -11,7 +11,7 @@
 
 ## 카카오맵 표시
 
-`feat/kakao-map` 브랜치. 지도 화면(`MapView`)과 위치 선택(`LocationPicker`)을 `frontend/src/components/map/` 어댑터로 옮기고, `VISITLOG_KAKAO_MAP_JS_KEY`가 있으면 Kakao Maps JavaScript SDK로 그린다. 키가 없거나 SDK가 8초 안에 로드되지 않으면(미등록 도메인, 오프라인) Leaflet + OSM으로 대체한다. 핀 개수·선택 표시, 장소명은 속성으로만 넣는 규칙, 날짜 필터 공유는 그대로다.
+[PR #12](https://github.com/anonymity-developer/visitLog/pull/12)로 `main`에 합침. 지도 화면(`MapView`)과 위치 선택(`LocationPicker`)을 `frontend/src/components/map/` 어댑터로 옮기고, `VISITLOG_KAKAO_MAP_JS_KEY`가 있으면 Kakao Maps JavaScript SDK로 그린다. 키가 없거나 SDK가 8초 안에 로드되지 않으면(미등록 도메인, 오프라인) Leaflet + OSM으로 대체한다. 핀 개수·선택 표시, 장소명은 속성으로만 넣는 규칙, 날짜 필터 공유는 그대로다.
 
 | 항목 | 결과 |
 | --- | --- |
@@ -32,6 +32,24 @@
 | 장소 검색 선택 시 기본 핀·좌표 누락 | 수정. 초안 사진 GPS가 있으면 기본 핀으로 찍고 클릭으로 옮길 수 있음. 카카오 안내에 따라 검색 결과 좌표·이름은 미리 채우지 않음. 같은 카카오 장소를 다시 연결하면 비어 있던 좌표만 채움(`PlaceSearchTest`), H2 95개 통과 |
 | 한글 입력 중 엔터 | 수정. 조합 중 엔터로 검색·저장이 실행돼 글자가 사라지거나 폼이 닫히던 문제. 검색 중 입력칸을 잠그지 않음 |
 | 잘못된 REST 키 처리 | 수정. 키에 비 ASCII 문자가 섞이면 요청마다 `INTERNAL_ERROR`가 나고 예외 메시지로 키 전체가 로그에 남았다. 이제 기동 시 검색을 끄고 키 없이 경고만 남긴다. `KakaoPlaceClientKeyTest` 추가, H2 94개 통과 |
+
+## 모바일 디자인 개편
+
+`feat/mobile-redesign` 브랜치(최신 `main` 기준). [시안](https://claude.ai/artifact/2dQEt5m6LM2rJ4CuChwfxd)을 기준으로 모바일 우선(최대 폭 560px) 화면으로 바꿨다. 토큰과 공용 스타일은 `frontend/src/styles/design.css`에 있고, 예전 색 변수는 새 팔레트로 다시 연결해 기존 화면도 따라오게 했다.
+
+- 셸: 상단 앱바(하위 화면은 뒤로 가기) + 하단 탭바(기록장·타임라인·지도·올리기), 토스트
+- 기록장: 이번 달 요약 카드, 진행 중 업로드 알림, v-calendar 월 캘린더(일기 기분을 이모지와 기분별 바탕색으로 날짜 칸에 표시, 방문 파란 점, 날짜를 누르면 그날로 필터된 타임라인)와 오늘 기분 바로가기, 최근 사진 가로 스크롤, 최근 방문 리스트
+- 타임라인: 날짜 칩 필터(전체·최근 7일·이번 달·지난 달·기간 선택), 일기 바로가기, 최신순 날짜 섹션
+- 지도: 전체 화면 지도 + 떠 있는 검색바·날짜 칩 + 끌어 올리는 장소 시트
+- 장소 고르기: vaul-vue 바텀시트(검색 → 핀·이름 확인), 기간 선택도 캘린더 시트
+- 추가 의존성(정확한 버전 고정): `pretendard`, `lucide-vue-next`, `v-calendar`, `@popperjs/core`, `vaul-vue`, `reka-ui`, `@vueuse/core`
+
+| 항목 | 결과 |
+| --- | --- |
+| 프런트 `npm run build` (vue-tsc 포함) | 통과 |
+| Compose + Chrome 모바일 에뮬레이션(390×844) 스크린샷 | 기록장, 타임라인, 기간 시트, 지도, 장소 선택 시트, 직접 입력 단계(카카오 미니 지도), 방문 상세, 초안, 올리기 확인. 가로 넘침 0px |
+| 실제 휴대폰 확인, 다크 모드 | 미실행. 다크 모드는 지원하지 않음 |
+| 백엔드 변경 | 없음 |
 
 ## 현재 상태
 
