@@ -30,6 +30,12 @@ visitlog:
       enabled: ${VISITLOG_ANALYSIS_WORKER_ENABLED:false}
     lease: ${VISITLOG_ANALYSIS_LEASE:PT60S}
     claim-delay: ${VISITLOG_ANALYSIS_CLAIM_DELAY:PT0S}
+  # Gemini through the SSAFY GMS proxy: visit keywords, search interpretation, journal drafts. Off by default.
+  ai:
+    enabled: ${VISITLOG_AI_ENABLED:false}
+    api-key: ${VISITLOG_AI_API_KEY:}
+    model: ${VISITLOG_AI_MODEL:gemini-3.8-flash}
+    poll-interval: PT5S
   storage:
     dir: ${VISITLOG_STORAGE_DIR:./.data/photos}
     # Removes files no photo row refers to. Off by default: running against another database with the

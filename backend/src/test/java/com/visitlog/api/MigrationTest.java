@@ -163,4 +163,20 @@ class MigrationTest extends ApiTestSupport {
                         VALUES (1, :d, :date, :now)
                         """).param("d", draft).param("date", LocalDate.of(2026, 1, 1)).param("now", now));
     }
+
+    @Test
+    void v14KeepsOneKeywordRowPerVisitAndKeywordAndOneQueueRowPerVisit() throws Exception {
+        long visit = confirmedVisit(USER_A, "v14", 1, "2026-01-02", null, null).get("id").asLong();
+        assertThat(countRows("SELECT COUNT(*) FROM visit_tagging WHERE status = 'QUEUED'")).isEqualTo(1);
+        jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (:v, 'sea', 'AI')").param("v", visit).update();
+        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (:v, 'sea', 'USER')")
+                .param("v", visit).update()).isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> jdbc.sql("""
+                INSERT INTO visit_tagging (visit_id, status, attempts, next_attempt_at, updated_at)
+                VALUES (:v, 'QUEUED', 0, :now, :now)
+                """).param("v", visit).param("now", LocalDateTime.of(2026, 1, 1, 0, 0)).update())
+                .isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (-1, 'sea', 'AI')")
+                .update()).isInstanceOf(DataIntegrityViolationException.class);
+    }
 }

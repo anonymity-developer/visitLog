@@ -21,6 +21,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.visitlog.api.ai.KeywordQueries;
+import com.visitlog.api.ai.QueryInterpreter;
+import com.visitlog.api.ai.VisitKeywordDto;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Inputs;
@@ -46,10 +49,15 @@ public class VisitService {
     private final PlaceService places;
     private final PhotoStorage storage;
     private final TransactionTemplate tx;
+    private final KeywordQueries keywords;
+    private final QueryInterpreter interpreter;
 
     public VisitService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
-                        PlaceService places, PhotoStorage storage) {
+                        PlaceService places, PhotoStorage storage, KeywordQueries keywords,
+                        QueryInterpreter interpreter) {
         this.jdbc = jdbc;
+        this.keywords = keywords;
+        this.interpreter = interpreter;
         this.tx = new TransactionTemplate(transactionManager);
         this.storage = storage;
         this.photos = photos;
@@ -95,7 +103,7 @@ public class VisitService {
     }
 
     public PageQuery.Page<VisitDto> page(CurrentUser user, PageQuery page, String cursor,
-                                         String from, String to, String dates) {
+                                         String from, String to, String dates, String q) {
         Range range = range(from, to);
         boolean unknown = switch (dates == null ? "all" : dates) {
             case "all" -> false;
@@ -105,8 +113,10 @@ public class VisitService {
         if (unknown && (range.from() != null || range.to() != null)) {
             throw ApiException.validation("날짜 미상 조회에는 기간을 지정할 수 없습니다.");
         }
+        String query = QueryInterpreter.normalize(q);
 
-        String scope = "visits|" + user.id() + "|" + unknown + "|" + range.from() + "|" + range.to();
+        String scope = "visits|" + user.id() + "|" + unknown + "|" + range.from() + "|" + range.to()
+                + "|" + PageQuery.queryScope(query);
         String key = page.key(cursor, scope);
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM visit WHERE user_id = :u");
         Map<String, Object> params = new HashMap<>();
@@ -115,6 +125,9 @@ public class VisitService {
         appendRange(sql, params, range, "");
         if (unknown) {
             sql.append(" AND local_date IS NULL");
+        }
+        if (query != null) {
+            appendSearch(sql, params, query, interpreter.interpret(query));
         }
         if (key != null) {
             VisitPosition position = VisitPosition.parse(key);
@@ -133,6 +146,22 @@ public class VisitService {
         List<VisitRow> items = hasMore ? rows.subList(0, page.limit()) : rows;
         String next = hasMore ? page.cursor(scope, VisitPosition.key(items.getLast())) : null;
         return new PageQuery.Page<>(assemble(user.id(), items), next);
+    }
+
+    /**
+     * Place name, note or companion containing the text (case-insensitive, LIKE wildcards escaped), or any of the
+     * interpreted keywords. Columns are those of {@code visit} without an alias.
+     */
+    private static void appendSearch(StringBuilder sql, Map<String, Object> params, String query, List<String> codes) {
+        params.put("q", PageQuery.likePattern(query));
+        sql.append(" AND (LOWER(note) LIKE :q ESCAPE '!' OR LOWER(companion) LIKE :q ESCAPE '!'")
+                .append(" OR EXISTS (SELECT 1 FROM place sp WHERE sp.id = visit.place_id AND sp.user_id = visit.user_id")
+                .append(" AND LOWER(sp.name) LIKE :q ESCAPE '!')");
+        if (!codes.isEmpty()) {
+            params.put("codes", codes);
+            sql.append(" OR EXISTS (SELECT 1 FROM visit_keyword sk WHERE sk.visit_id = visit.id AND sk.keyword IN (:codes))");
+        }
+        sql.append(")");
     }
 
     private static void appendSeek(StringBuilder sql, Map<String, Object> params, VisitPosition position,
@@ -378,13 +407,17 @@ public class VisitService {
         }
         Map<Long, PlaceDto> placeById = places.findOwned(userId,
                 rows.stream().map(VisitRow::placeId).filter(Objects::nonNull).distinct().toList());
-        Map<Long, List<PhotoDto>> photosByVisit = photos.byVisitIds(userId, rows.stream().map(VisitRow::id).toList());
+        List<Long> ids = rows.stream().map(VisitRow::id).toList();
+        Map<Long, List<PhotoDto>> photosByVisit = photos.byVisitIds(userId, ids);
+        Map<Long, List<VisitKeywordDto>> keywordsByVisit = keywords.byVisitIds(userId, ids);
+        Map<Long, String> statusByVisit = keywords.statusByVisitIds(userId, ids);
         return rows.stream()
                 .map(row -> new VisitDto(row.id(), row.version(), Inputs.formatDate(row.localDate()),
                         Inputs.formatTime(row.localTime()),
                         row.placeId() == null ? null : placeById.get(row.placeId()),
                         row.companion(), row.note(), row.rating(),
-                        photosByVisit.getOrDefault(row.id(), List.of()), row.sourceDraftId()))
+                        photosByVisit.getOrDefault(row.id(), List.of()), row.sourceDraftId(),
+                        keywordsByVisit.getOrDefault(row.id(), List.of()), statusByVisit.get(row.id())))
                 .toList();
     }
 

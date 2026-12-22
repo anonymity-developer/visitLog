@@ -6,13 +6,16 @@ import { getJournal, moodFor, type Journal } from '../api/journals'
 import { listVisitPage, type VisitOrder } from '../api/visits'
 import DateFilterBar from '../components/DateFilterBar.vue'
 import FeedFooter from '../components/FeedFooter.vue'
+import KeywordChips from '../components/KeywordChips.vue'
 import ListOrderToggle from '../components/ListOrderToggle.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
+import SearchBar from '../components/SearchBar.vue'
 import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import StarScore from '../components/ui/StarScore.vue'
 import { useCursorFeed } from '../composables/useCursorFeed'
 import { formatDayHeading, formatKoreanTime, useDateFilter } from '../composables/useDateFilter'
+import { useSearchQuery } from '../composables/useSearchQuery'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
 
@@ -20,6 +23,7 @@ const router = useRouter()
 const route = useRoute()
 const filter = useDateFilter()
 const order = ref<VisitOrder>('newest')
+const { q } = useSearchQuery()
 const unknownOnly = computed(() => route.query.unknown === '1')
 const invalidRange = computed(() => !unknownOnly.value && !filter.isValid.value)
 
@@ -37,6 +41,7 @@ const { items: visits, initialLoading, loadingMore, error, hasMore, sentinel, re
       dates: unknownOnly.value ? 'unknown' : 'all',
       limit: 20,
       cursor,
+      q: q.value || undefined,
     }, signal)
   },
 })
@@ -52,7 +57,7 @@ const groups = computed(() => {
   return Array.from(byDate, ([date, items]) => ({ date, items }))
 })
 
-watch([order, unknownOnly, filter.from, filter.to], () => void reset(), { immediate: true })
+watch([order, unknownOnly, filter.from, filter.to, q], () => void reset(), { immediate: true })
 watch([unknownOnly, () => route.hash, initialLoading], ([unknown, hash, loading]) => {
   if (unknown && hash === '#unknown-visits' && !loading) {
     document.getElementById('unknown-visits')?.scrollIntoView({ block: 'start' })
@@ -95,21 +100,27 @@ function showDayOnMap(date: string) {
   <!-- The tab bar names the screen, so the title is for screen readers only. -->
   <h1 class="sr-only">타임라인</h1>
   <DateFilterBar v-if="!unknownOnly" link-to="/map" class="list-filter" />
-  <div class="list-toolbar">
-    <ListOrderToggle v-model="order" aria-label="방문 정렬" />
+  <SearchBar placeholder="장소, 메모, 동행, 키워드로 찾기">
     <RouterLink to="/upload" class="button button-small button-primary">기록 남기기</RouterLink>
-  </div>
+    <ListOrderToggle v-model="order" aria-label="방문 정렬" />
+  </SearchBar>
   <div v-if="unknownOnly" id="unknown-visits" class="unknown-banner">
     <span>
       <strong>날짜 미상 방문만 보는 중</strong>
       <small>방문을 열어 날짜를 넣으면 캘린더와 지도에도 보여요</small>
     </span>
-    <RouterLink to="/timeline" class="button button-small button-tonal">전체 보기</RouterLink>
+    <RouterLink :to="{ path: '/timeline', query: q ? { q } : {} }" class="button button-small button-tonal">전체 보기</RouterLink>
   </div>
 
   <StateMessage v-if="invalidRange" kind="empty" title="날짜 범위를 확인해 주세요" />
   <StateMessage v-else-if="initialLoading" kind="loading" title="방문을 불러오는 중이에요" />
   <StateMessage v-else-if="error && !visits.length" kind="error" title="방문을 불러오지 못했어요" :description="error" @retry="reset" />
+  <StateMessage
+    v-else-if="groups.length === 0 && q"
+    kind="empty"
+    :title="`‘${q}’에 맞는 기록이 없어요`"
+    description="다른 단어나 키워드로 찾아 보세요."
+  />
   <StateMessage
     v-else-if="groups.length === 0"
     kind="empty"
@@ -151,7 +162,8 @@ function showDayOnMap(date: string) {
                 {{ formatKoreanTime(visit.localTime) }} · 사진 {{ visit.photos.length }}장
                 <template v-if="visit.place && visit.place.latitude === null"> · 좌표 없음</template>
               </span>
-              <span v-if="visit.companion || weather[visit.id]" class="cell-extra">
+              <span v-if="visit.companion || weather[visit.id] || visit.keywords?.length" class="cell-extra">
+                <KeywordChips v-if="visit.keywords?.length" :items="visit.keywords" :limit="3" />
                 <span v-if="visit.companion"><Users :size="12" aria-hidden="true" /> {{ visit.companion }}</span>
                 <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
               </span>

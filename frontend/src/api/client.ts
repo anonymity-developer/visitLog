@@ -135,6 +135,10 @@ const CODE_MESSAGES: Record<string, string> = {
   VERSION_CONFLICT: '다른 곳에서 바뀌었어요. 최신 내용을 다시 불러왔어요.',
   DRAFT_CONFIRMED: '이미 확정된 초안이에요. 최신 내용을 다시 불러왔어요.',
   IDEMPOTENCY_CONFLICT: '같은 업로드 키로 다른 파일을 보냈어요. 새 키로 다시 시도해 주세요.',
+  AI_DISABLED: '지금은 AI 기능을 쓸 수 없어요.',
+  AI_RATE_LIMITED: '잠시 후 다시 시도해 주세요.',
+  AI_UNAVAILABLE: 'AI가 응답하지 않았어요. 잠시 후 다시 시도해 주세요.',
+  NO_VISITS: '이 날 확정한 방문이 없어요.',
   INTERNAL_ERROR: SERVER_ERROR_MESSAGE,
   SERVER_ERROR: SERVER_ERROR_MESSAGE,
 }

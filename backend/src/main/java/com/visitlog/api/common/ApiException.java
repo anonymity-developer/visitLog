@@ -69,4 +69,22 @@ public class ApiException extends RuntimeException {
     public static ApiException draftConfirmed() {
         return new ApiException(HttpStatus.CONFLICT, "DRAFT_CONFIRMED", "이미 확정된 초안은 수정할 수 없습니다.", null);
     }
+
+    public static ApiException aiDisabled() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_DISABLED", "AI 기능이 꺼져 있습니다.", null);
+    }
+
+    public static ApiException aiRateLimited() {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED",
+                "AI 요청이 너무 많습니다. 잠시 후 다시 시도하세요.", null);
+    }
+
+    public static ApiException aiUnavailable() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "AI_UNAVAILABLE",
+                "AI 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.", null);
+    }
+
+    public static ApiException noVisits() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "NO_VISITS", "이 날짜에 확정한 방문이 없습니다.", null);
+    }
 }

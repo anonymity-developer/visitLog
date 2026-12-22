@@ -51,7 +51,7 @@
 
 - **인증 스텁.** 모든 `/api/v1` 요청은 `X-User-Id` 헤더(데모 사용자 `1`, `2`)를 보낸다. 없거나 존재하지 않는 사용자면 `401`. 실제 로그인 도입 시 이 해석기만 교체한다.
 - **오류 형식.** `{"code": "...", "message": "...", "details": [...]?}`
-- **오류 코드.** `UNAUTHORIZED` 401, `NOT_FOUND` 404(없음 또는 다른 사용자 소유), `VALIDATION` 400, `PAYLOAD_TOO_LARGE` 413, `VERSION_CONFLICT` 409, `IDEMPOTENCY_CONFLICT` 409, `DRAFT_CONFIRMED` 409(확정된 초안 편집·이동 시도), `METHOD_NOT_ALLOWED` 405, `NOT_ACCEPTABLE` 406, `INTERNAL_ERROR` 500.
+- **오류 코드.** `UNAUTHORIZED` 401, `NOT_FOUND` 404(없음 또는 다른 사용자 소유), `VALIDATION` 400, `PAYLOAD_TOO_LARGE` 413, `VERSION_CONFLICT` 409, `IDEMPOTENCY_CONFLICT` 409, `DRAFT_CONFIRMED` 409(확정된 초안 편집·이동 시도), `METHOD_NOT_ALLOWED` 405, `NOT_ACCEPTABLE` 406, `INTERNAL_ERROR` 500. AI 기능은 `AI_DISABLED` 503, `AI_RATE_LIMITED` 429, `AI_UNAVAILABLE` 502, `NO_VISITS` 422를 추가로 쓴다(아래 AI 절).
 - **날짜·시각.** `localDate`는 `YYYY-MM-DD`, `localTime`은 `HH:mm`. 둘 다 사용자가 입력한 현지 값이며 시간대 변환을 하지 않는다.
 - **사진 URL.** 응답의 `thumbnailUrl`은 `/api/v1/photos/{id}/thumbnail`. 브라우저는 `<img>`로 헤더를 보낼 수 없으므로 썸네일 요청은 `?u={userId}` 쿼리도 허용한다(1단계 데모 한정, 소유권 검증은 동일).
 
@@ -196,3 +196,19 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 - `GET /api/v1/analysis/capabilities`는 `{imageHints}`를 돌려준다. 켜져 있으면 신규 업로드 요청에서 `imageAnalysis=true`를 보낼 수 있다. 기본은 false다. 파일 배열과 이미지 분석 동의가 모두 같아야 기존 멱등 키에 대한 재전송이다. 기존 배치는 동의하지 않은 상태에서 시작한다.
 - 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
 - `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다. 지도 화면은 `GET /visits/map`의 방문별 `rating`(내 별점)으로 장소별 평균을 보여 주고, 카카오에서 가져온 장소는 `place.providerUrl`로 카카오맵 장소 페이지를 연결한다. 지도 화면의 위치 검색은 `GET /places/search`(`mode=keyword|address`, `draftId` 없음)를 지도 이동에만 쓰고 장소를 저장하지 않는다.
+
+### AI 키워드 분류·검색·일기 초안
+
+외부 호출은 SSAFY GMS 프록시의 Gemini Interactions API(`visitlog.ai.endpoint`, 기본 `https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/interactions`, 모델 `gemini-3.8-flash`, `store:false`)를 쓴다. 키는 환경 변수 `GMS_KEY`를 `VISITLOG_AI_API_KEY`로 넘기고, `VISITLOG_AI_ENABLED=true`일 때만 호출한다. 외부 호출은 DB 트랜잭션 밖에서 실행하고, 로그에는 상태 코드만 남긴다.
+
+- **고정 키워드.** `restaurant`(맛집), `cafe`(카페), `dessert`(디저트), `bar`(술집), `sea`(바다), `mountain`(산), `nature`(공원·자연), `night_view`(야경), `exhibition`(전시·박물관), `heritage`(역사·문화), `street`(거리·골목), `shopping`(쇼핑), `performance`(공연·축제), `activity`(액티비티), `stay`(숙소), `pet`(반려동물). 방문 하나에 최대 3개다.
+- **방문 객체 확장.** `Visit`에 `keywords: [{code, source}]`(`source`는 `AI`|`USER`, 코드 순서는 키워드 목록 순)와 `keywordStatus`(`QUEUED`|`DONE`|`FAILED`|`SKIPPED`|`null`)를 추가한다. `null`은 아직 분류 대상에 오르지 않은 방문이다.
+- **자동 분류.** 초안을 확정하면 같은 트랜잭션에서 분류 대기 행을 만든다. 워커는 분류 대기 행이 없는 기존 방문도 차례로 대기열에 넣는다. 서버에서 AI를 켜는 것이 모든 사용자의 확정 방문 썸네일을 분류용으로 외부에 보내는 데 대한 운영자 결정이며, 사용자별 동의 설정은 아직 없다(데모 서버는 합성·공개 샘플만 사용). 방문 사진 썸네일(EXIF 없음) 최대 4장과 장소명을 보내 키워드를 받고 `AI` 키워드만 교체한다. `USER` 키워드가 있는 방문은 분류하지 않는다(`SKIPPED`). 사진·썸네일이 없으면 `SKIPPED`, 실패는 5초·60초 뒤 재시도하고 3회째에 `FAILED`다. AI가 꺼져 있으면 대기 상태로 남는다.
+- `GET /api/v1/ai/capabilities`는 `{keywords, journalDraft}`를 돌려준다. 둘 다 AI 사용 가능 여부다.
+- `PUT /api/v1/visits/{id}/keywords`에 `{version, keywords:[code]}`(0~3개, 중복 불가, 목록 밖 코드는 `400`)를 보내면 모두 `USER`로 저장하고 방문 버전을 올려 갱신된 방문을 돌려준다. 빈 배열도 사용자의 선택으로 저장하며(분류 상태 `SKIPPED`), 버전 충돌은 `409`다.
+- `POST /api/v1/visits/{id}/keywords/retag`는 키워드를 모두 지우고 분류를 다시 대기열에 넣은 뒤 방문을 `202`로 돌려준다. AI가 꺼져 있으면 `503 AI_DISABLED`다.
+- **검색.** `GET /api/v1/visits/page`와 `GET /api/v1/journals/page`는 선택적인 `q`(앞뒤 공백 제거 후 1~50자, 넘으면 `400`)를 받는다. 커서는 `q`까지 같은 조건에서만 유효하다. `GET /api/v1/search/interpret?q=`는 `{keywords:[code]}`를 돌려준다. 해석 순서는 ① 키워드 표시명·동의어 사전(2자 이상은 부분 일치, 1자 동의어는 공백으로 나눈 단어와 정확히 일치, 영문 동의어는 영단어 전체가 일치) ② 사전 결과가 없고 AI를 쓸 수 있으면 Gemini 분류(최대 3개) ③ 결과를 메모리에 10분 캐시한다. AI 실패는 빈 키워드로 처리하고 30초 동안 캐시한다. 같은 검색어의 동시 해석은 한 번만 호출하고, 검색 해석 호출은 서버 전체에서 1분에 30회로 제한한다(넘으면 사전·글자 검색만). 검색 해석 타임아웃은 8초다.
+  - 방문은 장소명·메모·동행이 `q`를 포함하거나, 해석된 키워드 중 하나를 가지면 결과에 든다.
+  - 일기는 제목·본문이 `q`를 포함하거나, 그날 해석된 키워드를 가진 내 확정 방문이 있으면 결과에 든다.
+  - 날짜 필터·정렬과 함께 쓸 수 있고, `dates=unknown`과도 함께 쓸 수 있다.
+- **일기 초안.** `POST /api/v1/journals/{localDate}/draft`는 그날 내 확정 방문(시각순)의 장소명·시각·키워드·별점·메모와 날씨, 저장된 일기의 기분을 보내 `{title, body}`(제목 40자, 본문 1,000자 이내)를 돌려준다. 저장하지 않는다. 동행 필드의 이름은 보내지 않고 "동행 있음"으로만 알린다. 메모는 원문(방문당 500자까지)을 보내므로 메모에 적은 내용은 외부로 나간다. 하루 일기 화면의 초안 버튼 아래에 이를 알린다. 그날 방문이 없으면 `422 NO_VISITS`, AI가 꺼져 있으면 `503 AI_DISABLED`, 사용자당 1분에 5회를 넘으면 `429 AI_RATE_LIMITED`, 공급자 실패는 `502 AI_UNAVAILABLE`이다.
