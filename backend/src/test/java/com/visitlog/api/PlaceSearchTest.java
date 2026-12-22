@@ -1,6 +1,7 @@
 package com.visitlog.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -64,6 +65,27 @@ class PlaceSearchTest extends ApiTestSupport {
     }
 
     @Test
+    void renamesAndRemovesOnlyOwnedSavedPlacesWithoutDeletingExistingDraftReferences() throws Exception {
+        var place = json(postJson(USER_A, "/api/v1/places", Map.of("name", "내 가게"))
+                .andExpect(status().isCreated()));
+        long id = place.path("id").asLong();
+        String path = "/api/v1/places/" + id;
+        var receipt = upload(USER_A, "saved-place", jpegs("saved-place", 1));
+        long draftId = receipt.path("draftIds").get(0).asLong();
+        String draftPath = "/api/v1/drafts/" + draftId;
+        patchJson(USER_A, draftPath, draftEdit(0, "2026-12-01", null, id, null, null)).andExpect(status().isOk());
+
+        patchJson(USER_B, path, Map.of("name", "타인 별명")).andExpect(status().isNotFound());
+        mvc.perform(as(USER_B, delete(path))).andExpect(status().isNotFound());
+        var renamed = json(patchJson(USER_A, path, Map.of("name", "새 별명")).andExpect(status().isOk()));
+        assertThat(renamed.path("name").asText()).isEqualTo("새 별명");
+        mvc.perform(as(USER_A, delete(path))).andExpect(status().isNoContent());
+        assertThat(ids(json(getAs(USER_A, "/api/v1/places").andExpect(status().isOk())))).doesNotContain(id);
+        String batchDrafts = "/api/v1/uploads/" + receipt.path("batchId").asLong() + "/drafts";
+        assertThat(json(getAs(USER_A, batchDrafts).andExpect(status().isOk())).at("/0/place/name").asText()).isEqualTo("새 별명");
+    }
+
+    @Test
     void searchesKeywordsAndAddressesAndKeepsResultsTransient() throws Exception {
         var keyword = json(mvc.perform(as(USER_A, get("/api/v1/places/search")
                         .param("mode", "keyword").param("q", "합성카페&분점")))
@@ -93,7 +115,7 @@ class PlaceSearchTest extends ApiTestSupport {
     }
 
     @Test
-    void linkingOnlyKeepsPersonalFieldsAndReusesProviderIdWithinOwner() throws Exception {
+    void linkingStoresConfirmedFieldsAndReusesProviderIdWithinOwner() throws Exception {
         var input = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345",
                 "name", "내 장소", "latitude", 38.0, "longitude", 128.0);
         var place = json(postJson(USER_A, "/api/v1/places/import", input).andExpect(status().isOk()));
@@ -104,30 +126,34 @@ class PlaceSearchTest extends ApiTestSupport {
         assertThat(place.path("name").asText()).isEqualTo("내 장소");
         assertThat(place.path("latitude").asDouble()).isEqualTo(38);
         assertThat(place.path("providerUrl").asText()).isEqualTo("https://place.map.kakao.com/12345");
-        assertThat(place.has("address")).isFalse();
+        // The address comes from the server-side search result, not from the client.
+        assertThat(place.path("address").asText()).isEqualTo("샘플로 5");
         postJson(USER_A, "/api/v1/places/import",
                 Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "999", "name", "내 장소"))
                 .andExpect(status().isConflict());
     }
 
     @Test
-    void relinkingFillsMissingCoordinatesButNeverOverwritesSavedOnes() throws Exception {
+    void relinkingAppliesTheNewlyConfirmedAliasAndPin() throws Exception {
         jdbc.sql("DELETE FROM place WHERE provider_place_id = '12345'").update();
         var withoutPin = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345", "name", "내 장소");
         var first = json(postJson(USER_A, "/api/v1/places/import", withoutPin).andExpect(status().isOk()));
         assertThat(first.path("latitude").isNull()).isTrue();
+        jdbc.sql("UPDATE place SET saved = FALSE WHERE id = :id").param("id", first.path("id").asLong()).update();
 
         var withPin = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345",
                 "name", "다른 이름", "latitude", 38.0, "longitude", 128.0);
-        var filled = json(postJson(USER_A, "/api/v1/places/import", withPin).andExpect(status().isOk()));
-        assertThat(filled.path("id")).isEqualTo(first.path("id"));
-        assertThat(filled.path("name").asText()).isEqualTo("내 장소");
-        assertThat(filled.path("latitude").asDouble()).isEqualTo(38);
-        assertThat(filled.path("longitude").asDouble()).isEqualTo(128);
+        var renamed = json(postJson(USER_A, "/api/v1/places/import", withPin).andExpect(status().isOk()));
+        assertThat(renamed.path("id")).isEqualTo(first.path("id"));
+        assertThat(renamed.path("name").asText()).isEqualTo("다른 이름");
+        assertThat(renamed.path("latitude").asDouble()).isEqualTo(38);
+        assertThat(renamed.path("longitude").asDouble()).isEqualTo(128);
+        assertThat(json(getAs(USER_A, "/api/v1/places").andExpect(status().isOk())).findValuesAsText("name"))
+                .contains("다른 이름");
 
-        var moved = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345",
-                "name", "내 장소", "latitude", 37.0, "longitude", 127.0);
-        var kept = json(postJson(USER_A, "/api/v1/places/import", moved).andExpect(status().isOk()));
+        // Picking it again without a pin keeps the saved pin.
+        var kept = json(postJson(USER_A, "/api/v1/places/import", withoutPin).andExpect(status().isOk()));
+        assertThat(kept.path("name").asText()).isEqualTo("내 장소");
         assertThat(kept.path("latitude").asDouble()).isEqualTo(38);
     }
 

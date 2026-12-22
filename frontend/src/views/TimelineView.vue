@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ChevronRight, MapPin, Users } from 'lucide-vue-next'
+import { BookOpen, ChevronRight, MapPin, PenLine, Search, Users } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { getJournal, moodFor, type Journal } from '../api/journals'
 import { listVisitPage, type VisitOrder } from '../api/visits'
 import DateFilterBar from '../components/DateFilterBar.vue'
 import FeedFooter from '../components/FeedFooter.vue'
@@ -58,6 +59,32 @@ watch([unknownOnly, () => route.hash, initialLoading], ([unknown, hash, loading]
   }
 }, { flush: 'post' })
 
+// A single chosen day also shows that day's journal, or a way to write one.
+const singleDay = computed(() => !unknownOnly.value && filter.isSingleDay.value ? filter.from.value : null)
+const dayJournal = ref<{ date: string; journal: Journal | null } | null>(null)
+watch(singleDay, async (date, _, onCleanup) => {
+  dayJournal.value = null
+  if (!date) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const journal = await getJournal(date, controller.signal)
+    if (!controller.signal.aborted) dayJournal.value = { date, journal }
+  } catch {
+    // The visit list still works without the journal.
+  }
+}, { immediate: true })
+const dayMood = computed(() => moodFor(dayJournal.value?.journal?.mood) ?? null)
+const dayExcerpt = computed(() => {
+  const body = dayJournal.value?.journal?.body?.trim()
+  return body && body.length > 90 ? `${body.slice(0, 90)}…` : body ?? ''
+})
+
+function openDay(date: string) {
+  filter.setDay(date)
+  window.scrollTo({ top: 0 })
+}
+
 function showDayOnMap(date: string) {
   filter.setDay(date)
   void router.push('/map')
@@ -65,21 +92,19 @@ function showDayOnMap(date: string) {
 </script>
 
 <template>
-  <section class="page-head">
-    <h1>타임라인</h1>
-  </section>
-
-  <DateFilterBar v-if="!unknownOnly" link-to="/map" />
-  <div v-else id="unknown-visits" class="unknown-banner">
+  <!-- The tab bar names the screen, so the title is for screen readers only. -->
+  <h1 class="sr-only">타임라인</h1>
+  <DateFilterBar v-if="!unknownOnly" link-to="/map" class="list-filter" />
+  <div class="list-toolbar">
+    <ListOrderToggle v-model="order" aria-label="방문 정렬" />
+    <RouterLink to="/upload" class="button button-small button-primary">기록 남기기</RouterLink>
+  </div>
+  <div v-if="unknownOnly" id="unknown-visits" class="unknown-banner">
     <span>
       <strong>날짜 미상 방문만 보는 중</strong>
       <small>방문을 열어 날짜를 넣으면 캘린더와 지도에도 보여요</small>
     </span>
     <RouterLink to="/timeline" class="button button-small button-tonal">전체 보기</RouterLink>
-  </div>
-
-  <div class="timeline-options">
-    <ListOrderToggle v-model="order" aria-label="방문 정렬" />
   </div>
 
   <StateMessage v-if="invalidRange" kind="empty" title="날짜 범위를 확인해 주세요" />
@@ -103,8 +128,12 @@ function showDayOnMap(date: string) {
     >
       <header class="day-header">
         <h2 class="tnum">{{ formatDayHeading(group.date) }}</h2>
-        <button v-if="group.date" type="button" class="link-button day-map" @click="showDayOnMap(group.date)">
-          <MapPin :size="14" aria-hidden="true" /> 지도
+        <!-- Several days: open one day. One day: its map (the journal card sits below the list). -->
+        <button v-if="group.date && singleDay" type="button" class="day-action" @click="showDayOnMap(group.date)">
+          <MapPin :size="14" aria-hidden="true" /> 지도로 보기
+        </button>
+        <button v-else-if="group.date" type="button" class="day-action" @click="openDay(group.date)">
+          <Search :size="14" aria-hidden="true" /> 자세히 보기
         </button>
       </header>
       <p v-if="group.date === null" class="hint">날짜를 모르는 방문이에요. 방문을 열어 날짜를 넣을 수 있어요.</p>
@@ -139,10 +168,31 @@ function showDayOnMap(date: string) {
   <div v-if="hasMore" ref="sentinel">
     <FeedFooter :loading="loadingMore" :error="error" @load="loadMore" />
   </div>
+
+  <section v-if="dayJournal" class="day-journal" aria-labelledby="day-journal-title">
+    <h2 id="day-journal-title" class="day-journal-head">이 날 일기</h2>
+    <RouterLink v-if="dayJournal.journal" :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="day-journal-card press">
+      <span class="day-journal-mood" aria-hidden="true">{{ dayMood?.icon ?? '📔' }}</span>
+      <span class="cell-main">
+        <span class="cell-title">{{ dayJournal.journal.title || (dayMood ? `${dayMood.label} 하루` : '제목 없는 일기') }}</span>
+        <span v-if="dayExcerpt" class="day-journal-body">{{ dayExcerpt }}</span>
+      </span>
+      <BookOpen class="cell-chevron" :size="20" aria-hidden="true" />
+    </RouterLink>
+    <div v-else class="day-journal-card is-empty">
+      <span class="day-journal-mood" aria-hidden="true">✏️</span>
+      <span class="cell-main">
+        <span class="cell-title">아직 이 날 일기가 없어요</span>
+        <span class="cell-sub">기분과 한 줄을 남겨 보세요</span>
+      </span>
+      <RouterLink :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="button button-small button-primary">
+        <PenLine :size="15" aria-hidden="true" /> 일기 쓰기
+      </RouterLink>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-.timeline-options { display: flex; justify-content: flex-end; margin: -4px 0 4px; }
 .unknown-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border-radius: var(--r-card); background: var(--card); }
 .unknown-banner strong { display: block; font-size: 15px; }
 .unknown-banner small { color: var(--text-3); font-size: 13px; }
@@ -151,9 +201,16 @@ function showDayOnMap(date: string) {
 .day { margin-top: 4px; }
 .day-header { position: sticky; top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px)); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 2px 10px; background: var(--bg); }
 .day-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
-.day-map { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; color: var(--text-3); font-size: 13px; }
+.day-action { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--card); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
 
 .cell-extra { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--text-3); font-size: 12px; }
 .cell-extra :deep(.weather-summary) { font-size: 12px; color: var(--text-3); }
 .is-unknown { color: var(--text-3); font-style: normal; }
+
+.day-journal { margin-top: 24px; }
+.day-journal-head { margin: 0 2px 10px; font-size: 17px; font-weight: 700; }
+.day-journal-card { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
+.day-journal-mood { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 16px; background: var(--fill); font-size: 22px; }
+.day-journal-body { display: block; margin-top: 2px; color: var(--text-2); font-size: 14px; line-height: 1.5; white-space: pre-line; }
+.day-journal-card.is-empty .button { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 </style>

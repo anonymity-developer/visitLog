@@ -4,10 +4,13 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,6 +34,25 @@ class WeatherController {
     @GetMapping("/api/v1/visits/weather/capabilities")
     Map<String, Boolean> capabilities(CurrentUser user) {
         return Map.of("weatherLookup", enabled);
+    }
+
+    @GetMapping("/api/v1/drafts/{draftId}/weather")
+    ResponseEntity<Weather> draftWeather(CurrentUser user, @PathVariable("draftId") long draftId) {
+        if (jdbc.sql("SELECT id FROM visit_draft WHERE user_id = :u AND id = :id")
+                .param("u", user.id()).param("id", draftId).query(Long.class).optional().isEmpty()) {
+            throw ApiException.notFound();
+        }
+        Optional<Weather> result = jdbc.sql("""
+                SELECT w.weather_code, w.low_c, w.high_c, w.time_zone, w.provisional, w.latitude, w.longitude
+                FROM visit_draft d JOIN place p ON p.id = d.place_id AND p.user_id = d.user_id
+                JOIN daily_weather w ON w.local_date = d.local_date
+                    AND w.latitude = ROUND(p.latitude, 2) AND w.longitude = ROUND(p.longitude, 2)
+                WHERE d.user_id = :u AND d.id = :id AND d.status = 'OPEN' AND w.fetched_at IS NOT NULL
+                """).param("u", user.id()).param("id", draftId).query((rs, row) -> new Weather(
+                        rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getString(4), rs.getBoolean(5),
+                        rs.getBigDecimal(6).stripTrailingZeros().toPlainString() + ","
+                                + rs.getBigDecimal(7).stripTrailingZeros().toPlainString())).optional();
+        return result.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping("/api/v1/visits/weather")

@@ -48,14 +48,14 @@ public class PlaceSearchService {
         if (request == null || request.mode() == null || KakaoPlaceClient.providerUrl(request.providerPlaceId()) == null) {
             throw ApiException.validation("선택한 장소 정보를 확인해 주세요.");
         }
-        boolean visible = search(user, request.mode(), request.q(), request.draftId(), request.wide(),
+        Candidate chosen = search(user, request.mode(), request.q(), request.draftId(), request.wide(),
                 request.category()).items().stream()
-                .anyMatch(candidate -> request.providerPlaceId().equals(candidate.providerPlaceId()));
-        if (!visible) {
-            throw new ApiException(HttpStatus.CONFLICT, "PLACE_RESULT_CHANGED", "검색 결과가 달라졌어요. 다시 골라 주세요.", null);
-        }
-        return places.createLinked(user, new CreatePlaceRequest(request.name(), request.latitude(), request.longitude()),
-                request.providerPlaceId());
+                .filter(candidate -> request.providerPlaceId().equals(candidate.providerPlaceId()))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "PLACE_RESULT_CHANGED",
+                        "검색 결과가 달라졌어요. 다시 골라 주세요.", null));
+        return places.createLinked(user, new CreatePlaceRequest(request.name(), request.latitude(), request.longitude(),
+                chosen.address()), request.providerPlaceId());
     }
 
     private Coordinates photoLocation(long userId, long draftId) {

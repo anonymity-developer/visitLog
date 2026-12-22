@@ -1,6 +1,8 @@
 package com.visitlog.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -12,6 +14,53 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.visitlog.api.analysis.AnalysisJobs.Claim;
 
 class AnalysisJobTest extends ApiTestSupport {
+    @Test
+    void appendAndRemovePhotosWithoutResettingExistingDraft() throws Exception {
+        JsonNode upload = upload(USER_A, "edit-batch", jpegs("first-", 2));
+        String batch = "/api/v1/uploads/" + upload.get("batchId").asLong();
+        long draftId = upload.get("draftIds").get(0).asLong();
+        String draft = "/api/v1/drafts/" + draftId;
+        String photos = batch + "/photos";
+        String original = photos + "/" + upload.get("accepted").get(0).get("id").asLong();
+        JsonNode edited = json(patchJson(USER_A, draft, draftEdit(0, "2026-07-02", "12:30", null, null, "keep"))
+                .andExpect(status().isOk()));
+
+        getAs(USER_B, photos).andExpect(status().isNotFound());
+        mvc.perform(as(USER_B, multipart(photos).file(jpegs("foreign-", 1)[0]))).andExpect(status().isNotFound());
+        mvc.perform(as(USER_B, delete(original))).andExpect(status().isNotFound());
+        JsonNode appended = json(mvc.perform(as(USER_A, multipart(photos).file(jpegs("extra-", 1)[0])
+                .file(photo("invalid.jpg", new byte[]{1})))).andExpect(status().isAccepted()));
+        assertThat(appended.get("accepted")).hasSize(1);
+        assertThat(appended.get("rejected")).hasSize(1);
+        mvc.perform(as(USER_A, delete(original))).andExpect(status().isConflict());
+        assertThat(json(getAs(USER_A, photos))).hasSize(3);
+
+        analysisProcessor.process(analysisJobs.claim().orElseThrow());
+        JsonNode drafts = json(getAs(USER_A, batch + "/drafts"));
+        assertThat(drafts).hasSize(2);
+        assertThat(drafts.get(0)).isEqualTo(edited);
+        assertThat(ids(drafts.get(1).get("photos"))).isEqualTo(ids(appended.get("accepted")));
+
+        mvc.perform(as(USER_A, delete(original))).andExpect(status().isNoContent());
+        mvc.perform(as(USER_A, delete(original))).andExpect(status().isNotFound());
+        getAs(USER_A, upload.get("accepted").get(0).get("thumbnailUrl").asText()).andExpect(status().isNotFound());
+        JsonNode corrected = json(getAs(USER_A, batch + "/drafts")).get(0);
+        assertThat(corrected.get("photos")).hasSize(1);
+        assertThat(corrected.get("version").asInt()).isEqualTo(2);
+        assertThat(corrected.get("note").asText()).isEqualTo("keep");
+        assertThat(corrected.get("localDate").asText()).isEqualTo("2026-07-02");
+        postJson(USER_A, draft + "/confirm", Map.of("version", 2)).andExpect(status().isCreated());
+        String confirmedPhoto = photos + "/" + corrected.get("photos").get(0).get("id").asLong();
+        mvc.perform(as(USER_A, delete(confirmedPhoto))).andExpect(status().isConflict());
+
+        // Deleting the only photo of an open draft removes the draft as well.
+        String lastPhoto = photos + "/" + appended.get("accepted").get(0).get("id").asLong();
+        mvc.perform(as(USER_A, delete(lastPhoto))).andExpect(status().isNoContent());
+        JsonNode remaining = json(getAs(USER_A, batch + "/drafts"));
+        assertThat(remaining).hasSize(1);
+        assertThat(remaining.get(0).get("id").asLong()).isEqualTo(draftId);
+    }
+
     @Test
     void expiredExecutionCannotUpdateProgressOrPublishAfterAnotherWorkerClaims() throws Exception {
         JsonNode upload = json(uploadRaw(USER_A, "lease", jpegs("l-", 2)).andExpect(status().isAccepted()));

@@ -334,7 +334,7 @@ public class VisitService {
         StringBuilder sql = new StringBuilder("""
                 SELECT v.id, v.local_date, v.local_time, v.rating,
                        p.id AS p_id, p.name AS p_name, p.latitude AS p_latitude, p.longitude AS p_longitude,
-                       p.provider AS p_provider, p.provider_place_id AS p_provider_place_id
+                       p.provider AS p_provider, p.provider_place_id AS p_provider_place_id, p.address AS p_address
                 FROM visit v JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
                 WHERE v.user_id = :u AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                 """);

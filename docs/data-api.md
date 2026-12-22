@@ -60,7 +60,7 @@
 ```text
 Photo      { id, fileName, width, height, thumbnailUrl,
              takenAt|null ("YYYY-MM-DDTHH:mm:ss"), takenOffset|null ("+09:00"), hasGps }
-Place      { id, name, latitude|null, longitude|null }
+Place      { id, name, latitude|null, longitude|null, address|null }
 Draft      { id, batchId, version, status: "OPEN"|"CONFIRMED", localDate|null, localTime|null,
              place: Place|null, companion|null, note|null, photos: Photo[], visitId|null,
              grouping: Grouping|null }
@@ -77,15 +77,20 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 | --- | --- | --- |
 | `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 신규 응답의 `draftIds`는 빈 배열이다. 분석 전 사진은 `takenAt`, `takenOffset`이 null이고 `hasGps`는 false다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
 | `GET /api/v1/uploads/{batchId}` | | `{batchId, status, photoCount, draftCount, openDraftCount, createdAt, revision, attempts, processedPhotoCount, editable, proposedDraftCount}` |
+| `GET /api/v1/uploads/{batchId}/photos` | | `200 Photo[]` 접수순. 분석 전에 접수된 사진과 이미 확정한 사진도 포함 |
+| `POST /api/v1/uploads/{batchId}/photos` | multipart `photos` | `202` 신규 사진만 담은 `UploadResponse`. 미분류 사진을 분석하는 작업을 접수하며 `draftIds`는 비어 있다. 배치 내 전체 사진은 최대 20장·60MB |
+| `DELETE /api/v1/uploads/{batchId}/photos/{photoId}` | 본문 없음 | `204`. 확정 전 사진만 삭제한다. 연결된 초안은 version을 올리고, 남은 사진이 없으면 초안도 삭제한다. 확정한 사진은 `409 DRAFT_CONFIRMED`. 사진의 배치·소유자 불일치 또는 삭제된 사진은 `404` |
 | `POST /api/v1/uploads/{batchId}/analysis` | 본문 없음 | `202` 배치 상태. 실패 후 다시 시도하거나 완료한 배치를 재분석한다. 활성 작업이 있으면 `409 ANALYSIS_ACTIVE` |
 | `GET /api/v1/uploads/{batchId}/drafts` | | `Draft[]` id 오름차순 |
 | `POST /api/v1/uploads/{batchId}/drafts` | `{}` | `201 Draft` 빈 초안 |
-| `POST /api/v1/uploads/{batchId}/drafts/move` | `{photoIds: [..], targetDraftId, targetVersion}` | `200 Draft[]`(배치의 전체 초안). 사진은 같은 배치의 OPEN 초안에서만 이동. 원본·대상 초안의 version을 1 올림. 대상 version 불일치 `409 VERSION_CONFLICT` |
+| `POST /api/v1/uploads/{batchId}/drafts/move` | `{photoIds: [..], targetDraftId, targetVersion}` | `200 Draft[]`(배치의 전체 초안). 사진은 같은 배치의 OPEN 초안에서만 이동. 원본·대상 초안의 version을 1 올림. 사진이 모두 빠진 원본 초안은 삭제. 날짜가 없는 대상 초안은 가장 이른 촬영 시각의 날짜(시각도 비어 있으면 그 시각, 분 단위)로 채움. 대상 version 불일치 `409 VERSION_CONFLICT` |
 | `PATCH /api/v1/drafts/{draftId}` | `{version, localDate, localTime, placeId, companion, note}` (편집 가능 필드 전체를 보냄, null은 비움) | `200 Draft` version+1 |
 | `DELETE /api/v1/drafts/{draftId}` | | `204`. 사진이 없는 OPEN 초안만. 사진이 있으면 `400` |
-| `POST /api/v1/drafts/{draftId}/confirm` | `{version}` | 최초 `201 Visit`, 이미 확정된 초안이면 version과 상관없이 `200`과 기존 Visit. 조건: 사진 1장 이상(날짜와 장소는 비워 둘 수 있음). 방문이 삭제된 초안은 `404` |
-| `GET /api/v1/places` | | 내 `Place[]` 이름순 |
-| `POST /api/v1/places` | `{name(1~100자), latitude, longitude}` 좌표는 둘 다 있거나 둘 다 null, 범위 검사 | `201 Place` |
+| `POST /api/v1/drafts/{draftId}/confirm` | `{version}` | 최초 `201 Visit`, 이미 확정된 초안이면 version과 상관없이 `200`과 기존 Visit. 조건은 사진 1장 이상, 방문 날짜 입력이다. 시각과 장소는 비워 둘 수 있다. 방문이 삭제된 초안은 `404` |
+| `GET /api/v1/places` | | 내 장소 목록에 표시되는 `Place[]` 이름순 |
+| `POST /api/v1/places` | `{name(1~100자), latitude, longitude, address(선택, 200자 이하)}` 좌표는 둘 다 있거나 둘 다 null, 범위 검사 | `201 Place` |
+| `PATCH /api/v1/places/{id}` | `{name(1~100자)}` | `200 Place`. 내 장소의 별명을 바꾸고, 연결된 기록에도 반영 |
+| `DELETE /api/v1/places/{id}` | | `204`. 내 장소 목록에서만 제거하며 기존 기록에서 계속 조회 가능 |
 | `GET /api/v1/visits` | `from`, `to`(선택, 포함 범위), `placeId`(선택) | `Visit[]` `localDate` 오름차순(null은 마지막), 같은 날 `localTime` 오름차순(null은 마지막), id |
 | `GET /api/v1/visits/map` | `from`, `to`(선택) | `MapPin[]`. 좌표 있는 장소만, 기간 내 방문이 있는 장소만. 핀은 placeId 기준으로 묶음 |
 | `GET /api/v1/visits/{visitId}` | | `Visit` |
@@ -111,7 +116,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 - 촬영 시각은 `DateTimeOriginal`만 쓴다. 수정 시각, 업로드 시각, GPS 시각으로 대신하지 않는다. 형식이 잘못됐거나 1900~2100년을 벗어나면 누락이다.
 - `takenAt`은 카메라에 기록된 현지 시각이고 시간대를 변환하지 않는다. 오프셋을 모르면 `takenOffset`이 null이다.
-- 좌표 (0, 0)과 범위를 벗어난 좌표는 누락이다. 좌표는 응답에 넣지 않고 `hasGps`만 보낸다.
+- 좌표 (0, 0)과 범위를 벗어난 좌표는 누락이다. 사진 응답에는 `hasGps`만 보낸다. 같은 묶음 내 모든 사진에 유효한 좌표가 있고 반경 기준을 만족하면 소유자의 초안에 첫 사진의 좌표를 `사진 촬영 위치`로 넣는다. 이 장소는 내 장소 목록에 표시되지 않으며 초안에서 변경하거나 비울 수 있다.
 
 **묶음 규칙.** 시각과 좌표가 모두 있는 사진만 자동으로 묶는다.
 
@@ -121,9 +126,9 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 | 초안 | 담는 사진 | 제안 값 |
 | --- | --- | --- |
-| `AUTO` | 같은 묶음 | 첫 사진의 날짜와 시각. 자정을 넘겨도 첫 사진 날짜 |
-| `REVIEW` / `NO_GPS` | 시각은 있고 좌표가 없는 사진. 촬영 날짜마다 1개 | 날짜만. 같은 방문이라는 뜻이 아님 |
-| `REVIEW` / `NO_TIME` | 시각이 없는 사진(PNG 포함). 배치당 1개 | 없음 |
+| `AUTO` | 같은 묶음 | 첫 사진의 날짜, 시각, 위치. 자정을 넘겨도 첫 사진 날짜 |
+| `REVIEW` / `NO_GPS` | 시각은 있고 좌표가 없는 사진. 촬영 날짜마다 1개 | 날짜. 촬영 시각이 모두 같은 분이면 시각도 제안. 같은 방문이라는 뜻이 아님 |
+| `REVIEW` / `NO_TIME` | 시각이 없는 사진(PNG 포함). 분석 대상마다 1개 | 유효한 좌표가 모두 반경 기준을 만족하면 위치 |
 | `MANUAL` | 사용자가 만든 초안, V4 이전 초안 | 없음. 응답의 `grouping`은 null |
 
 `draftIds`와 초안 목록은 `AUTO`(시간순), `NO_GPS`(날짜순), `NO_TIME` 순서다.
@@ -138,7 +143,8 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 - 작업 상태는 `QUEUED`, `RUNNING`, `RETRY_WAIT`, `READY`, `FAILED`다. `attempts`는 현재 revision에서 선점한 횟수이고, `processedPhotoCount`는 해당 실행에서 분석을 끝낸 사진 수다. 재선점 시 분석 진행량이 초기화된다. 배치 상태와 재분석은 소유자에게만 공개한다.
 - 워커는 60초 임대를 기본으로 사용한다. 임대가 만료되면 다른 실행이 다시 선점할 수 있다. 한 revision당 실행은 최대 3회이며, 일시 오류 후 기본 대기는 5초와 15초다. 현재 실행 토큰과 유효한 임대 조건을 만족해야 진행과 완료를 기록할 수 있다.
 - `editable`은 최초 분석 결과가 게시된 뒤 true가 된다. 최초 게시 전 빈 초안 생성은 `409 ANALYSIS_PENDING`를 반환한다. 최초 게시와 작업 완료는 한 트랜잭션이다. V5 이전 배치는 `READY`, revision 0, `editable: true`다.
-- 수동 재시도와 재분석은 다음 revision을 만든다. 최초 게시 이후 개별 revision의 제안은 별도로 저장되며 `proposedDraftCount`로 확인할 수 있다. 이후 revision은 기존 초안·확정 방문과 사진 연결을 수정하지 않는다. 사용자는 재분석 중에도 기존 초안을 편집할 수 있다. 방문 삭제로 배치의 사진이 제거되면 기존 재분석 제안을 지우고, 삭제 전 사진을 읽은 작업의 제안은 게시하지 않는다.
+- 수동 재시도와 재분석은 다음 revision을 만든다. 배치에 아직 초안에 연결되지 않은 사진이 있으면 그 사진만 분석해서 새 초안을 만든다. 일반 재분석의 제안은 별도로 저장되며 `proposedDraftCount`로 확인할 수 있다. 사용자는 분석 중에도 기존 초안을 편집할 수 있다. 방문 삭제로 배치의 사진이 제거되면 기존 재분석 제안을 지우고, 삭제 전 사진을 읽은 일반 재분석의 제안은 게시하지 않는다.
+- 사진 추가와 삭제는 활성 분석 중에 `409 ANALYSIS_ACTIVE`를 반환한다. 사진을 추가하면 분석 작업이 함께 접수된다. 추가 사진끼리 새 초안으로 묶은 뒤 기존 초안으로 옮길 수 있다. 추가 사진을 받은 배치는 이후 분석에서 OpenAI 이미지 분석을 사용하지 않으며 이미 저장한 힌트는 유지한다. 삭제는 사진·초안 연결과 재분석 제안을 정리하며 커밋 뒤 원본과 썸네일 파일을 삭제한다. 기존 초안의 방문 정보와 다른 사진은 보존한다.
 
 ### 업로드 검증
 
@@ -163,19 +169,19 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 ### 장소 검색과 확정
 
 - `GET /api/v1/places/search`는 `mode=keyword|address|nearby`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center}`다. 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
-- `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 재사용하며, 기존 장소에 좌표가 비어 있을 때만 이번 요청의 좌표로 채운다(저장된 이름·좌표는 바꾸지 않는다). 카카오 장소 ID를 저장하고 `providerUrl`을 생성한다. 검색 결과의 상호·카테고리·주소·좌표는 응답을 표시하는 동안에만 쓴다. 사용자가 입력한 장소명과 직접 선택한 핀 또는 소유 사진의 GPS를 기록에 저장한다. 화면은 검색 결과를 고를 때 초안 사진의 GPS(`center`)가 있으면 그것을 기본 핀으로 찍고, 검색 결과의 이름·좌표로는 입력을 미리 채우지 않는다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
+- `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 같은 장소를 다시 사용하고, 이번 요청의 이름과 좌표(있을 때)로 바꾼 뒤 내 장소 목록에 다시 표시한다. 이 장소를 쓰는 기존 기록에도 반영된다. `address`는 서버가 다시 조회한 검색 결과의 주소를 저장한다. 카카오 결과를 고르면 화면이 결과의 상호를 별명 입력란에, 결과 좌표를 핀에 미리 채운다. 사용자는 저장 전에 별명과 핀을 고치거나 사진 촬영 위치로 바꿀 수 있고, 기록에는 카카오 장소 ID와 사용자가 확인한 별명·핀을 저장한다. 제공처 장소 ID가 없는 주소 결과는 직접 쓴 별명과 결과 주소로 `POST /api/v1/places`에 저장한다. 내 장소 목록과 장소 선택 칸은 이름 아래에 주소를 표시한다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
 - 키 미설정 `503 PLACE_SEARCH_DISABLED`, 공급자 요청 제한 `429 PLACE_RATE_LIMITED`, 조회 실패 `502 PLACE_SEARCH_UNAVAILABLE`, 선택한 결과 변경 `409 PLACE_RESULT_CHANGED`에서 직접 장소 등록을 사용할 수 있다.
 
 ### 내 별점과 하루 일기
 
 - 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 방문 소감으로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
 - `GET /api/v1/journals?from&to`는 양 끝을 포함한 기간의 내 일기 목록을 날짜 오름차순으로 반환한다. `GET /api/v1/journals/{localDate}`는 해당 날짜의 `{localDate, version, title, body, mood}` 또는 `404`를 반환한다.
-- `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목 100자, 본문 4,000자까지이며, 감정은 `JOYFUL`, `CALM`, `EXCITED`, `NEUTRAL`, `DISAPPOINTED`, `TIRED` 중 하나 또는 `null`이다. 세 항목 중 하나는 입력한다.
+- `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목(필수, 100자)과 감정(필수)을 보내고, 내용(`body`)은 4,000자까지 선택이다. 감정은 `LOVED`, `JOYFUL`, `EXCITED`, `CALM`, `NEUTRAL`, `DISAPPOINTED`, `SAD`, `TIRED` 중 하나다. 제목이나 감정이 없으면 `400`이다. 이 규칙 전에 저장된 감정·제목 없는 일기는 그대로 조회되며, 수정할 때 두 항목을 채운다.
 - `DELETE /api/v1/journals/{localDate}?version=N`는 내 일기를 삭제하고 `204`를 반환한다. 저장·삭제 시 버전 충돌은 `409`다. 일기는 방문과 독립적이라 방문을 삭제하거나 다른 날짜로 옮겨도 유지된다.
 
 ### 방문 날씨
 
-`GET /api/v1/visits/weather?visitIds=1,2`는 한 번에 최대 50개의 ID를 받는다. 키는 내 방문 ID이며 값은 `{code, lowC, highC, timeZone, provisional, areaKey}`이다. 캐시에 값이 없는 방문과 다른 사용자 ID는 응답에 나타나지 않는다. 저장한 장소 좌표를 소수점 둘째 자리로 반올림하고 현지 방문 날짜와 짝지어 캐시 키로 쓴다. `areaKey`는 이 반올림 좌표를 기준으로 같은 날짜에 날씨를 공유하는 방문을 묶을 때 사용한다. 날짜와 위치가 바뀌면 새 기준으로 조회하므로 늦게 도착한 이전 응답이 현재 기록에 붙지 않는다. 워커 오류는 방문 저장과 독립적으로 재시도한다.
+`GET /api/v1/visits/weather?visitIds=1,2`는 한 번에 최대 50개의 ID를 받는다. 키는 내 방문 ID이며 값은 `{code, lowC, highC, timeZone, provisional, areaKey}`이다. 캐시에 값이 없는 방문과 다른 사용자 ID는 응답에 나타나지 않는다. 저장한 장소 좌표를 소수점 둘째 자리로 반올림하고 현지 방문 날짜와 짝지어 캐시 키로 쓴다. `areaKey`는 이 반올림 좌표를 기준으로 같은 날짜에 날씨를 공유하는 방문을 묶을 때 사용한다. 날짜와 위치가 바뀌면 새 기준으로 조회하므로 늦게 도착한 이전 응답이 현재 기록에 붙지 않는다. 워커 오류는 방문 저장과 독립적으로 재시도한다. `GET /api/v1/drafts/{draftId}/weather`는 소유한 편집 중 초안의 저장된 날짜와 장소 좌표에 대한 날씨를 같은 형식으로 반환한다. 값이 아직 없거나 조회 조건이 없으면 `204`, 소유한 초안이 없으면 `404`다. 워커는 확정 방문을 우선하고 초안도 같은 캐시에서 갱신한다.
 
 새 일기 날짜 선택의 기본값은 한국시간의 오늘이다. 하루 일기 화면은 선택한 날에 위치가 있는 확정 방문의 날씨를 열 때 조회한다. 같은 날씨 조회 위치는 한 줄로 묶고 첫 두 곳을 먼저 표시한다. 일기 본문에는 날씨를 복사하지 않으며 방문을 수정하면 해당 날짜 화면의 날씨도 최신 방문 기준으로 갱신된다.
 

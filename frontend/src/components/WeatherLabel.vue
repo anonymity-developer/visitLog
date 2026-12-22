@@ -18,7 +18,6 @@ const sky = computed(() => {
 <template>
   <span class="weather-summary">
     <span aria-hidden="true">{{ sky[0] }}</span> {{ sky[1] }} · {{ weather.lowC }}° / {{ weather.highC }}°
-    <template v-if="weather.provisional"> · 예보 포함</template>
     <template v-if="full">
       <span v-if="region"> · {{ region }} 일대</span> ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>

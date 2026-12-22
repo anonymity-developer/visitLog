@@ -41,7 +41,7 @@ class DraftConsistencyTest extends ApiTestSupport {
     }
 
     @Test
-    void confirmRequiresPhotosButNotADate() throws Exception {
+    void confirmRequiresPhotosAndDate() throws Exception {
         JsonNode upload = upload(USER_A, "confirm-2", jpegs("v-", 1));
         long batchId = upload.get("batchId").asLong();
         long draftId = upload.get("draftIds").get(0).asLong();
@@ -55,10 +55,18 @@ class DraftConsistencyTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
         assertThat(countRows("SELECT COUNT(*) FROM visit")).isZero();
 
-        JsonNode undated = json(postJson(USER_A, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 0))
+        postJson(USER_A, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 0))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+        assertThat(countRows("SELECT COUNT(*) FROM visit")).isZero();
+
+        patchJson(USER_A, "/api/v1/drafts/" + draftId, draftEdit(0, "2026-03-11", null, null, null, null))
+                .andExpect(status().isOk());
+        JsonNode visit = json(postJson(USER_A, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 1))
                 .andExpect(status().isCreated()));
-        assertThat(undated.get("localDate").isNull()).isTrue();
-        assertThat(undated.get("version").asInt()).isZero();
+        assertThat(visit.get("localDate").asText()).isEqualTo("2026-03-11");
+        assertThat(visit.get("localTime").isNull()).isTrue();
+        assertThat(visit.get("place").isNull()).isTrue();
     }
 
     @Test

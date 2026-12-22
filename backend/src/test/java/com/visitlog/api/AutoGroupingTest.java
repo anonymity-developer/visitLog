@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.StreamSupport;
 
 import javax.imageio.ImageIO;
 
@@ -65,6 +66,10 @@ class AutoGroupingTest extends ApiTestSupport {
         assertThat(names(cafe)).containsExactly("cafe-1", "cafe-2");
         assertThat(cafe.get("localDate").asText()).isEqualTo("2026-05-01");
         assertThat(cafe.get("localTime").asText()).isEqualTo("10:00");
+        assertThat(cafe.get("place").get("name").asText()).isEqualTo("사진 촬영 위치");
+        assertThat(cafe.get("place").get("latitude").asDouble()).isEqualTo(LAT);
+        assertThat(cafe.get("place").get("longitude").asDouble()).isEqualTo(LON);
+        assertThat(json(getAs(USER_A, "/api/v1/places"))).isEmpty();
         assertThat(cafe.get("version").asInt()).isZero();
         JsonNode why = cafe.get("grouping");
         assertThat(why.get("kind").asText()).isEqualTo("AUTO");
@@ -88,29 +93,28 @@ class AutoGroupingTest extends ApiTestSupport {
         assertThat(noGps.get("grouping").get("reviewReason").asText()).isEqualTo("NO_GPS");
         assertThat(noGps.get("grouping").get("radiusMeters").isNull()).isTrue();
         assertThat(noGps.get("localDate").asText()).isEqualTo("2026-05-01");
-        assertThat(noGps.get("localTime").isNull()).isTrue();
+        assertThat(noGps.get("localTime").asText()).isEqualTo("10:05");
+        assertThat(noGps.get("place").isNull()).isTrue();
         assertThat(noGps.get("photos").get(0).get("hasGps").asBoolean()).isFalse();
 
         JsonNode noTime = drafts.get(3);
         assertThat(names(noTime)).containsExactly("no-time");
         assertThat(noTime.get("grouping").get("reviewReason").asText()).isEqualTo("NO_TIME");
         assertThat(noTime.get("localDate").isNull()).isTrue();
+        assertThat(noTime.get("place").get("latitude").asDouble()).isEqualTo(LAT);
         assertThat(noTime.get("photos").get(0).get("hasGps").asBoolean()).isTrue();
         assertThat(noTime.get("photos").get(0).get("takenAt").isNull()).isTrue();
     }
 
     @Test
-    void responsesNeverContainCoordinates() throws Exception {
-        String key = "auto-private";
-        String upload = uploadMixed(key).toString();
-        long batch = jdbc.sql("SELECT id FROM upload_batch").query(Long.class).single();
-        String drafts = getAs(USER_A, "/api/v1/uploads/" + batch + "/drafts").andReturn().getResponse()
-                .getContentAsString();
-        for (String body : List.of(upload, drafts)) {
-            assertThat(body).doesNotContain("35.1", "129.1");
+    void gpsIsPrivateAndOnlyExposedAsTheOwnersSelectedPlace() throws Exception {
+        JsonNode upload = uploadMixed("auto-private");
+        assertThat(upload.toString()).doesNotContain("35.1", "129.1");
+        for (JsonNode draft : drafts(upload)) {
+            assertThat(draft.get("photos").toString()).doesNotContain("35.1", "129.1");
         }
         assertThat(countRows("SELECT COUNT(*) FROM photo WHERE latitude IS NOT NULL")).isEqualTo(5);
-        getAs(USER_B, "/api/v1/uploads/" + batch + "/drafts").andExpect(status().isNotFound());
+        getAs(USER_B, "/api/v1/uploads/" + upload.get("batchId").asLong() + "/drafts").andExpect(status().isNotFound());
     }
 
     @Test
@@ -148,14 +152,36 @@ class AutoGroupingTest extends ApiTestSupport {
                 "targetVersion", 1)).andExpect(status().isOk()));
         assertThat(moved.get(0).get("grouping").get("edited").asBoolean()).isTrue();
         assertThat(moved.get(1).get("grouping").get("edited").asBoolean()).isFalse();
-        assertThat(moved.get(3).get("grouping").get("edited").asBoolean()).isTrue();
-        assertThat(moved.get(3).get("grouping").get("firstTakenAt").isNull()).isTrue();
+        // The NO_TIME draft lost its only photo, so it is gone instead of lingering as an empty card.
+        assertThat(moved).hasSize(3);
+        assertThat(moved.findValues("id").stream().map(JsonNode::asLong))
+                .doesNotContain(drafts.get(3).get("id").asLong());
         // The proposed date is the user's to change; moving photos does not touch it.
         assertThat(moved.get(0).get("localDate").asText()).isEqualTo("2026-05-01");
 
         JsonNode manual = json(postJson(USER_A, "/api/v1/uploads/" + upload.get("batchId").asLong() + "/drafts",
                 Map.of()).andExpect(status().isCreated()));
         assertThat(manual.get("grouping").isNull()).isTrue();
+    }
+
+    @Test
+    void splittingIntoANewDraftProposesTheEarliestPhotoDateAndTime() throws Exception {
+        JsonNode upload = uploadMixed("auto-split");
+        long batch = upload.get("batchId").asLong();
+        JsonNode cafe = drafts(upload).get(0);
+        JsonNode photo = cafe.get("photos").get(0);
+        JsonNode created = json(postJson(USER_A, "/api/v1/uploads/" + batch + "/drafts", Map.of())
+                .andExpect(status().isCreated()));
+        assertThat(created.get("localDate").isNull()).isTrue();
+
+        JsonNode after = json(postJson(USER_A, "/api/v1/uploads/" + batch + "/drafts/move",
+                Map.of("photoIds", List.of(photo.get("id").asLong()), "targetDraftId", created.get("id").asLong(),
+                        "targetVersion", 0)).andExpect(status().isOk()));
+        JsonNode split = StreamSupport.stream(after.spliterator(), false)
+                .filter(draft -> draft.get("id").asLong() == created.get("id").asLong()).findFirst().orElseThrow();
+        String takenAt = photo.get("takenAt").asText();
+        assertThat(split.get("localDate").asText()).isEqualTo(takenAt.substring(0, 10));
+        assertThat(split.get("localTime").asText()).isEqualTo(takenAt.substring(11, 16));
     }
 
     @Test

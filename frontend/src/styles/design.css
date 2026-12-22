@@ -306,6 +306,22 @@ time {
   color: var(--text-3);
 }
 
+/*
+ * Tab list pages (timeline, journal) share one top: the date chips first, then a row with the
+ * order toggle on the left and the page's main action on the right. No big title; the tab bar names the page.
+ */
+.date-filter.list-filter {
+  margin: 12px 0 8px;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
 .section-head {
   display: flex;
   align-items: baseline;

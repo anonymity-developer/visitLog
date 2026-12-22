@@ -236,15 +236,16 @@ onBeforeUnmount(() => (unmounted = true))
         @cancel="cancelEdit"
         @load-latest="loadLatestIntoForm"
         @place-created="onPlaceCreated"
+        @place-removed="places = places.filter((place) => place.id !== $event)"
         @dirty-change="dirty = $event"
       />
     </template>
 
     <section v-else class="panel">
       <dl class="draft-summary">
-        <div>
+        <div v-if="visit.companion">
           <dt>동행인</dt>
-          <dd>{{ visit.companion ?? '-' }}</dd>
+          <dd>{{ visit.companion }}</dd>
         </div>
         <div>
           <dt>소감</dt>
@@ -270,11 +271,6 @@ onBeforeUnmount(() => (unmounted = true))
       <ExternalRating v-if="visit.place" :place="visit.place" />
       <div class="actions">
         <RouterLink v-if="visit.localDate" :to="`/days/${visit.localDate}`" class="button">이 날 일기</RouterLink>
-        <button ref="editButton" type="button" class="button button-primary" :disabled="busy !== null" @click="startEdit">수정</button>
-        <button type="button" class="button button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
-        <button type="button" class="button" @click="openDay('/timeline')">
-          {{ visit.localDate ? '이 날 타임라인' : '전체 기간 타임라인' }}
-        </button>
         <button
           v-if="visit.place && visit.place.latitude !== null"
           type="button"
@@ -283,6 +279,11 @@ onBeforeUnmount(() => (unmounted = true))
         >
           {{ visit.localDate ? '이 날 지도' : '전체 기간 지도' }}
         </button>
+        <button type="button" class="button" @click="openDay('/timeline')">
+          {{ visit.localDate ? '이 날 타임라인' : '전체 기간 타임라인' }}
+        </button>
+        <button ref="editButton" type="button" class="button button-primary" :disabled="busy !== null" @click="startEdit">수정</button>
+        <button type="button" class="button button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
       </div>
     </section>
 

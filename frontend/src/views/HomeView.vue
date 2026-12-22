@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, ImagePlus, Loader2, MapPin, Sparkles } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ImagePlus, Loader2, MapPin, Sparkles } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
@@ -11,6 +11,7 @@ import VisitCalendar from '../components/VisitCalendar.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import StarScore from '../components/ui/StarScore.vue'
 import { formatKoreanTime, formatShortDate, toIsoDate, useDateFilter } from '../composables/useDateFilter'
+import { useAutoRail } from '../composables/useAutoRail'
 import { useRecentBatches } from '../composables/useRecentBatches'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import type { UploadBatch, Visit } from '../types/api'
@@ -51,6 +52,10 @@ const summary = computed(() => {
 })
 
 const photoVisits = computed(() => visits.value.filter((visit) => visit.coverThumbnailUrl))
+/** The home list shows at most ten; the timeline has the rest. */
+const recentVisits = computed(() => visits.value.slice(0, 10))
+const photoRail = ref<HTMLElement | null>(null)
+const rail = useAutoRail(photoRail)
 const isAnalyzing = computed(() => pending.value && ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(pending.value.status))
 
 /** A calendar day opens the timeline narrowed to that day (the filter is shared with the map). */
@@ -99,18 +104,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="page-head">
-    <h1 class="sr-only">기록장</h1>
-  </section>
+  <!-- The tab bar names the screen, so the title is for screen readers only. -->
+  <h1 class="sr-only">기록장</h1>
 
   <!-- Monthly summary -->
-  <section class="card summary" aria-labelledby="summary-title">
-    <p class="summary-eyebrow">{{ monthLabel }} 기록</p>
-    <h2 id="summary-title" class="summary-title">
-      <template v-if="summary === null">이번 달 기록을<br />불러오고 있어요</template>
-      <template v-else-if="summary.visits === 0">이번 달은 아직<br />기록이 없어요</template>
-      <template v-else>이번 달 <em class="tnum">{{ summary.places }}곳</em>을<br />다녀왔어요</template>
-    </h2>
+  <section aria-labelledby="summary-title">
+  <header class="section-head is-first">
+    <h2 id="summary-title">기록</h2>
+  </header>
+  <div class="card summary">
+    <p class="summary-title">
+      <template v-if="summary === null">{{ monthLabel }} 기록을 불러오고 있어요</template>
+      <template v-else-if="summary.visits === 0">{{ monthLabel }}엔 아직 기록이 없어요</template>
+      <template v-else>{{ monthLabel }}엔 <em class="tnum">{{ summary.places }}곳</em>을 다녀왔어요</template>
+    </p>
     <dl class="summary-stats">
       <div><dt>방문</dt><dd class="tnum">{{ summary?.visits ?? '–' }}<small>번</small></dd></div>
       <div><dt>사진</dt><dd class="tnum">{{ summary?.photos ?? '–' }}<small>장</small></dd></div>
@@ -119,6 +126,7 @@ onBeforeUnmount(() => {
         <dd><StarScore v-if="summary?.rating" :value="summary.rating" :size="16" /><span v-else class="muted">–</span></dd>
       </div>
     </dl>
+  </div>
   </section>
 
   <!-- Upload in progress or drafts to finish -->
@@ -141,7 +149,6 @@ onBeforeUnmount(() => {
   <section class="home-calendar" aria-labelledby="calendar-title">
     <header class="section-head">
       <h2 id="calendar-title">캘린더</h2>
-      <RouterLink to="/timeline" class="section-more">타임라인</RouterLink>
     </header>
     <VisitCalendar @select="openDay" />
   </section>
@@ -160,9 +167,9 @@ onBeforeUnmount(() => {
     <section v-if="photoVisits.length" aria-labelledby="photos-title">
       <header class="section-head">
         <h2 id="photos-title">최근 사진</h2>
-        <RouterLink to="/timeline" class="section-more">전체 보기</RouterLink>
       </header>
-      <div class="photo-rail" role="list">
+      <div class="rail-wrap">
+      <div ref="photoRail" class="photo-rail" role="list" aria-roledescription="캐러셀">
         <RouterLink
           v-for="visit in photoVisits"
           :key="visit.id"
@@ -177,15 +184,21 @@ onBeforeUnmount(() => {
           </span>
         </RouterLink>
       </div>
+      <button type="button" class="rail-nav rail-prev" aria-label="이전 사진" @click="rail.step(-1)">
+        <ChevronLeft :size="20" aria-hidden="true" />
+      </button>
+      <button type="button" class="rail-nav rail-next" aria-label="다음 사진" @click="rail.step(1)">
+        <ChevronRight :size="20" aria-hidden="true" />
+      </button>
+      </div>
     </section>
 
     <section aria-labelledby="recent-title">
       <header class="section-head">
         <h2 id="recent-title">최근 방문</h2>
-        <RouterLink to="/map" class="section-more">지도로 보기</RouterLink>
       </header>
       <ul class="cell-list">
-        <li v-for="visit in visits" :key="visit.id">
+        <li v-for="visit in recentVisits" :key="visit.id">
           <RouterLink :to="`/visits/${visit.id}`" class="cell">
             <span class="cell-thumb">
               <PhotoThumb v-if="visit.coverThumbnailUrl" :url="visit.coverThumbnailUrl" alt="" size="sm" />
@@ -208,9 +221,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Sits right under the page title, like the first block of the other tabs. */
+.section-head.is-first { margin-top: 12px; }
 .summary { padding: 24px 20px 20px; }
-.summary-eyebrow { margin: 0 0 6px; color: var(--text-2); font-size: 15px; font-weight: 500; }
-.summary-title { margin: 0 0 20px; font-size: 24px; font-weight: 700; line-height: 1.4; letter-spacing: -.03em; }
+.summary-title { margin: 0 0 20px; font-size: 22px; font-weight: 700; line-height: 1.4; letter-spacing: -.03em; }
 .summary-title em { font-style: normal; color: var(--primary); }
 .summary-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
 .summary-stats > div { padding: 14px 12px; border-radius: 14px; background: var(--fill); }
@@ -219,7 +233,6 @@ onBeforeUnmount(() => {
 .summary-stats small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--text-2); }
 
 .home-calendar { margin-bottom: 12px; }
-.home-calendar .section-head { margin-top: 28px; }
 .pending { display: flex; align-items: center; gap: 14px; padding: 16px 16px 16px 18px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
 .pending-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
 .pending-icon[data-kind="error"] { background: var(--red-soft); color: var(--red); }
@@ -230,6 +243,17 @@ onBeforeUnmount(() => {
 
 .photo-rail { display: flex; gap: 10px; margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 4px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); scrollbar-width: none; }
 .photo-rail::-webkit-scrollbar { display: none; }
+.photo-rail { cursor: grab; user-select: none; }
+.photo-rail :deep(img) { -webkit-user-drag: none; }
+.rail-wrap { position: relative; }
+.rail-nav {
+  position: absolute; top: 50%; z-index: 2; display: none; place-items: center; width: 36px; height: 36px;
+  border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--text);
+  box-shadow: 0 2px 10px rgba(2, 32, 71, .18); transform: translateY(-50%); cursor: pointer;
+}
+.rail-prev { left: 6px; }
+.rail-next { right: 6px; }
+@media (hover: hover) and (pointer: fine) { .rail-nav { display: grid; } }
 .photo-tile { position: relative; flex: none; width: 140px; aspect-ratio: 3 / 4; border-radius: 18px; overflow: hidden; scroll-snap-align: start; background: var(--fill); }
 .photo-tile :deep(.thumb) { width: 100%; height: 100%; border-radius: 0; }
 .photo-tile :deep(img) { width: 100%; height: 100%; object-fit: cover; }

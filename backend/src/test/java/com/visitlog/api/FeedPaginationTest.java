@@ -92,7 +92,7 @@ class FeedPaginationTest extends ApiTestSupport {
 
     private void journal(long user, String date) throws Exception {
         mvc.perform(as(user, put("/api/v1/journals/" + date))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"Test journal\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Test journal\",\"mood\":\"CALM\"}"))
                 .andExpect(status().isCreated());
     }
 

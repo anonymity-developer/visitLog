@@ -3,35 +3,40 @@ import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { listJournalPage, moodFor, type Journal } from '../api/journals'
 import FeedFooter from '../components/FeedFooter.vue'
+import DateFilterBar from '../components/DateFilterBar.vue'
 import ListOrderToggle from '../components/ListOrderToggle.vue'
 import StateMessage from '../components/StateMessage.vue'
 import { useCursorFeed } from '../composables/useCursorFeed'
-import { formatLocalDate } from '../composables/useDateFilter'
+import { formatLocalDate, useDateFilter } from '../composables/useDateFilter'
 
 const order = ref<'newest' | 'oldest'>('newest')
+// Same date filter as the timeline and the map.
+const filter = useDateFilter()
 const { items, initialLoading, loadingMore, error, hasMore, sentinel, reset, loadMore } = useCursorFeed<Journal>({
-  load: (cursor, signal) => listJournalPage({ order: order.value, cursor, limit: 20 }, signal),
+  load: (cursor, signal) => filter.isValid.value
+    ? listJournalPage({ order: order.value, cursor, limit: 20, ...filter.query.value }, signal)
+    : Promise.resolve({ items: [], nextCursor: null }),
   key: ({ localDate }) => localDate,
 })
 
-watch(order, () => void reset(), { immediate: true })
+watch([order, filter.from, filter.to], () => void reset(), { immediate: true })
 </script>
 
 <template>
-  <header class="page-head journal-head">
-    <h1>하루 일기</h1>
-    <RouterLink to="/journal/write" class="button button-primary">새 일기 쓰기</RouterLink>
-  </header>
-
-  <div class="journal-sort">
-    <ListOrderToggle v-model="order" />
+  <!-- The tab bar names the screen, so the title is for screen readers only. -->
+  <h1 class="sr-only">일기</h1>
+  <DateFilterBar class="list-filter" />
+  <div class="list-toolbar">
+    <ListOrderToggle v-model="order" aria-label="일기 정렬" />
+    <RouterLink to="/journal/write" class="button button-small button-primary">일기 쓰기</RouterLink>
   </div>
 
   <StateMessage v-if="initialLoading" kind="loading" title="일기를 불러오는 중이에요" />
   <StateMessage v-else-if="error && !items.length" kind="error"
     title="일기를 불러오지 못했어요" :description="error" @retry="reset" />
   <StateMessage v-else-if="!items.length" kind="empty"
-    title="아직 작성한 일기가 없어요" description="기억하고 싶은 하루를 남겨 보세요.">
+    :title="filter.from.value || filter.to.value ? '이 기간에 쓴 일기가 없어요' : '아직 작성한 일기가 없어요'"
+    description="기억하고 싶은 하루를 남겨 보세요.">
     <RouterLink to="/journal/write" class="button">첫 일기 쓰기</RouterLink>
   </StateMessage>
 
@@ -56,19 +61,12 @@ watch(order, () => void reset(), { immediate: true })
 </template>
 
 <style scoped>
-.journal-head,
 .journal-entry-date {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: .75rem;
-}
-
-.journal-sort {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: .75rem;
 }
 
 .journal-list {

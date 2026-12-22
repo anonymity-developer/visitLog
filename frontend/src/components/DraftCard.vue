@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import WeatherLabel from './WeatherLabel.vue'
+import { apiRequest } from '../api/client'
+import { useVisitWeather, type VisitWeather } from '../composables/useVisitWeather'
 import RatingPicker from './RatingPicker.vue'
+import { draftTitle } from '../composables/draftLabel'
 import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import type { Draft, Place } from '../types/api'
@@ -17,10 +21,14 @@ const props = defineProps<{
   selectedIds: ReadonlySet<number>
   /** Number of selected photos that would actually move into this draft. */
   movableCount: number
+  active: boolean
   busy: boolean
+  photoDeletionDisabled: boolean
 }>()
 
 const emit = defineEmits<{
+  'remove-photo': [photoId: number, fileName: string]
+  'place-removed': [id: number]
   'toggle-photo': [photoId: number]
   'move-here': []
   /** baseVersion: the server version the edits started from, so concurrent edits get a 409. */
@@ -76,10 +84,33 @@ const missingForConfirm = computed(() => {
 })
 
 const canConfirm = computed(() => isOpen.value && missingForConfirm.value.length === 0 && !props.busy)
-const confirmLabel = computed(() => {
-  const label = form.localDate ? '확정' : '날짜 미상으로 확정'
-  return dirty.value ? `저장하고 ${label}` : label
-})
+const weather = useVisitWeather(() => !props.active || props.draft.visitId === null ? [] : [props.draft.visitId])
+const draftWeather = ref<VisitWeather>()
+const weatherMatchesSavedLocation = computed(() => form.localDate === props.draft.localDate
+  && form.placeId === props.draft.place?.id && props.draft.place?.latitude != null && props.draft.place?.longitude != null)
+watch([() => props.active && isOpen.value, () => props.draft.localDate, () => props.draft.place?.id,
+  () => props.draft.place?.latitude, () => props.draft.place?.longitude], async ([active, date, , lat, lon], _, onCleanup) => {
+  draftWeather.value = undefined
+  if (!active || !date || lat == null || lon == null) return
+  const controller = new AbortController()
+  let timer: number | undefined
+  onCleanup(() => {
+    controller.abort()
+    window.clearTimeout(timer)
+  })
+  const { signal } = controller
+  async function load(remaining: number) {
+    try {
+      const result = await apiRequest<VisitWeather | undefined>('GET', `/drafts/${props.draft.id}/weather`, { signal })
+      if (signal.aborted) return
+      draftWeather.value = result
+      if (!result && remaining) timer = window.setTimeout(() => void load(remaining - 1), 4500)
+    } catch {
+      // Weather is optional and the draft remains editable when lookup fails.
+    }
+  }
+  await load(4)
+}, { immediate: true })
 const formElement = ref<HTMLFormElement | null>(null)
 const canDelete = computed(() => isOpen.value && props.draft.photos.length === 0)
 const fieldId = (name: string) => `draft-${props.draft.id}-${name}`
@@ -89,9 +120,8 @@ function save() {
 }
 
 function confirm() {
-  if (!canConfirm.value) return
-  // A half-typed date reads as ''. Let the browser point it out instead of confirming as date unknown.
-  if (formElement.value && !formElement.value.reportValidity()) return
+  if (!canConfirm.value || !formElement.value?.reportValidity()) return
+
   emit('confirm', dirty.value ? fieldsOf(form) : null, baseVersion.value)
 }
 
@@ -103,7 +133,7 @@ function revert() {
 <template>
   <article class="draft-card" :data-status="draft.status" :aria-busy="busy">
     <header class="draft-head">
-      <h2 class="draft-title">초안 {{ index + 1 }}</h2>
+      <h2 class="draft-title">{{ draftTitle(draft, index) }}</h2>
       <span class="badge" :data-status="draft.status">{{ isOpen ? '편집 중' : '확정됨' }}</span>
       <span v-if="isOpen && draft.grouping?.kind === 'REVIEW'" class="badge" data-status="REVIEW">확인 필요</span>
       <span v-if="dirty" class="badge" data-status="DIRTY">저장 안 됨</span>
@@ -112,10 +142,8 @@ function revert() {
 
     <!-- Photos -->
     <div v-if="draft.photos.length" class="draft-photos">
-      <label
-        v-for="photo in draft.photos"
-        :key="photo.id"
-        class="photo-select"
+      <div v-for="photo in draft.photos" :key="photo.id" class="draft-photo-item">
+      <label class="photo-select"
         :class="{ 'is-selected': selectedIds.has(photo.id), 'is-locked': !isOpen }"
       >
         <input
@@ -128,6 +156,9 @@ function revert() {
         />
         <PhotoThumb :url="photo.thumbnailUrl" :alt="photo.fileName" size="md" />
       </label>
+      <button v-if="isOpen" type="button" class="draft-photo-remove" :disabled="busy || photoDeletionDisabled"
+        :aria-label="`${photo.fileName} 삭제`" @click="emit('remove-photo', photo.id, photo.fileName)">×</button>
+      </div>
     </div>
     <p v-else class="muted draft-empty">사진이 없는 초안이에요. 다른 초안에서 사진을 골라 옮기거나 삭제하세요.</p>
 
@@ -162,9 +193,11 @@ function revert() {
         <dt>장소</dt>
         <dd>{{ draft.place?.name ?? '장소 미정' }}</dd>
       </div>
-      <div v-if="draft.companion">
-        <dt>동행인</dt>
-        <dd>{{ draft.companion }}</dd>
+      <div>
+        <dt>날씨</dt>
+        <dd><WeatherLabel v-if="draft.visitId !== null && weather[draft.visitId]" :weather="weather[draft.visitId]" />
+          <span v-else>날씨 정보 없음</span>
+        </dd>
       </div>
       <div v-if="draft.note">
         <dt>소감</dt>
@@ -178,20 +211,24 @@ function revert() {
     </dl>
 
     <!-- Open: edit form -->
-    <form v-else ref="formElement" class="draft-form" @submit.prevent="save">
+    <form v-else ref="formElement" class="draft-form" novalidate @submit.prevent="save">
       <div class="form-grid">
         <label class="field" :for="fieldId('date')">
-          <span>방문 날짜 <em class="optional">선택, 비우면 날짜 미상</em></span>
-          <input :id="fieldId('date')" v-model="form.localDate" type="date" :disabled="busy" />
+          <span>방문 날짜 <em class="optional">필수</em></span>
+          <input :id="fieldId('date')" v-model="form.localDate" type="date" required :disabled="busy" />
         </label>
-        <label class="field" :for="fieldId('time')">
-          <span>시각 <em class="optional">선택</em></span>
+        <div class="field">
+          <span class="draft-label-row">
+            <label :for="fieldId('time')">시각</label>
+            <button v-if="form.localTime" type="button" class="link-button draft-time-clear" :disabled="busy"
+              @click="form.localTime = ''">지우기</button>
+          </span>
           <input :id="fieldId('time')" v-model="form.localTime" type="time" :disabled="busy" />
-        </label>
+        </div>
       </div>
 
       <div class="field">
-        <label :for="fieldId('place')">장소 <em class="optional">선택, 비우면 장소 미정</em></label>
+        <label :for="fieldId('place')">위치</label>
         <PlacePicker
           v-model="form.placeId"
           :draft-id="draft.id"
@@ -200,16 +237,22 @@ function revert() {
           :current="draft.place"
           :disabled="busy"
           @created="emit('place-created', $event)"
+          @removed="emit('place-removed', $event)"
         />
       </div>
 
-      <label class="field" :for="fieldId('companion')">
-        <span>동행인</span>
-        <input :id="fieldId('companion')" v-model="form.companion" type="text" placeholder="예: 가족" :disabled="busy" />
-      </label>
+      <div class="field">
+        <span>날씨</span>
+        <WeatherLabel v-if="weatherMatchesSavedLocation && draftWeather" :weather="draftWeather" />
+        <small v-else class="muted">{{
+          !form.localDate || !form.placeId ? '날짜와 위치가 필요해요.'
+            : weatherMatchesSavedLocation ? '날씨 정보 없음'
+              : '날짜와 좌표가 있는 장소를 저장하면 날씨를 조회해요.'
+        }}</small>
+      </div>
       <RatingPicker v-model="form.rating" :name="fieldId('rating')" :disabled="busy" />
       <label class="field" :for="fieldId('note')">
-        <span>소감 <em class="optional">선택</em></span>
+        <span>소감</span>
         <textarea :id="fieldId('note')" v-model="form.note" rows="3" maxlength="1000" :disabled="busy"></textarea>
       </label>
 
@@ -219,13 +262,40 @@ function revert() {
       </p>
       <p v-if="missingForConfirm.length" class="small muted">확정하려면 {{ missingForConfirm.join(', ') }}이 필요해요.</p>
 
-      <div class="actions">
-        <button type="submit" class="button" :disabled="!dirty || busy">저장</button>
-        <button type="button" class="button button-primary" :disabled="!canConfirm" @click="confirm">
-          {{ confirmLabel }}
-        </button>
-        <button v-if="dirty" type="button" class="link-button" :disabled="busy" @click="revert">변경 취소</button>
+      <!-- Confirm also saves pending edits, so a draft never needs saving first. -->
+      <div class="draft-actions">
+        <button type="button" class="button" :disabled="!dirty || busy" @click="revert">취소</button>
+        <button type="submit" class="button" :disabled="!dirty || busy">임시저장</button>
+        <button type="button" class="button button-primary" :disabled="!canConfirm" @click="confirm">확정</button>
       </div>
     </form>
   </article>
 </template>
+
+<style scoped>
+.draft-title { overflow-wrap: anywhere; }
+.draft-photo-item { position: relative; }
+.draft-photo-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #171c24;
+  color: #fff;
+  line-height: 1;
+}
+.draft-photo-remove:disabled { opacity: .5; }
+.draft-form .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.draft-form .form-grid input { width: 100%; min-width: 0; }
+.draft-form .form-grid { align-items: start; }
+.draft-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.draft-time-clear { padding: 0; font-size: 13px; line-height: inherit; }
+.draft-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 20px; }
+.draft-actions .button { width: 100%; }
+@media (max-width: 420px) {
+  .draft-form .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

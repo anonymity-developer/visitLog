@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Check, ChevronRight, ExternalLink, MapPin, PencilLine, Search, Sparkles } from 'lucide-vue-next'
+import { Check, ChevronRight, ExternalLink, MapPin, PencilLine, Search, Sparkles, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorMessage } from '../api/client'
-import { createPlace, importPlace, listImagePlaceHints, searchPlaces } from '../api/places'
+import { createPlace, importPlace, listImagePlaceHints, removeSavedPlace, renamePlace, searchPlaces } from '../api/places'
 import type { Coordinates, ImagePlaceHint, PlaceCandidate, PlaceCategory, PlaceSearch } from '../api/places'
 import { useToast } from '../composables/useToast'
 import type { Place } from '../types/api'
@@ -18,12 +18,13 @@ const props = defineProps<{
 }>()
 
 const placeId = defineModel<number | null>({ required: true })
-const emit = defineEmits<{ created: [place: Place] }>()
+const emit = defineEmits<{ created: [place: Place]; removed: [id: number] }>()
 const toast = useToast()
 
 const open = ref(false)
-const step = ref<'pick' | 'create'>('pick')
+const step = ref<'pick' | 'create' | 'rename'>('pick')
 const name = ref('')
+const editingPlace = ref<Place | null>(null)
 const latitude = ref<number | null>(null)
 const longitude = ref<number | null>(null)
 const saving = ref(false)
@@ -53,6 +54,18 @@ const options = computed(() =>
 )
 const chosenPlace = computed(() => options.value.find((place) => place.id === placeId.value) ?? null)
 
+watch(open, (isOpen) => {
+  if (isOpen) return
+  controller?.abort()
+  results.value = null
+  selected.value = null
+  center.value = null
+  lastSearch.value = null
+  searchError.value = ''
+  query.value = ''
+  hints.value = []
+})
+
 watch(() => [open.value, props.draftId] as const, async ([isOpen, id], _, invalidate) => {
   if (!isOpen || !id) return
   const request = new AbortController()
@@ -79,14 +92,49 @@ function choose(id: number | null) {
 
 function startCreate(candidate: PlaceCandidate | null) {
   step.value = 'create'
-  name.value = ''
-  latitude.value = null
-  longitude.value = null
   error.value = ''
   selected.value = candidate
-  // Kakao's name and coordinates may only be shown, not stored, so they never prefill the form.
-  // The draft's own photo GPS is the user's data: use it as the starting pin when there is one.
-  if (candidate && center.value) onLocation(center.value.latitude, center.value.longitude)
+  // A picked result starts as the user's draft: its name and pin, both editable before saving.
+  name.value = candidate?.name ?? ''
+  const start = candidate ?? chosenPlace.value
+  onLocation(start?.latitude ?? null, start?.longitude ?? null)
+}
+
+function startRename(place: Place) {
+  step.value = 'rename'
+  editingPlace.value = place
+  name.value = place.name
+  error.value = ''
+}
+
+async function saveName() {
+  if (!editingPlace.value || !trimmedName.value || saving.value) return
+  saving.value = true
+  error.value = ''
+  try {
+    emit('created', await renamePlace(editingPlace.value.id, trimmedName.value))
+    step.value = 'pick'
+    toast.show('별명을 수정했어요')
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function remove(place: Place) {
+  if (saving.value || !window.confirm(`‘${place.name}’을 내 장소 목록에서 뺄까요? 기존 기록은 그대로 유지돼요.`)) return
+  saving.value = true
+  error.value = ''
+  try {
+    await removeSavedPlace(place.id)
+    emit('removed', place.id)
+    toast.show('내 장소에서 뺐어요')
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    saving.value = false
+  }
 }
 
 /** Enter while a Korean syllable is still being composed only commits the syllable; it must not submit. */
@@ -140,8 +188,9 @@ async function submit() {
   saving.value = true
   error.value = ''
   try {
-    const fields = { name: trimmedName.value, latitude: latitude.value, longitude: longitude.value }
-    const providerPlaceId = selected.value?.providerPlaceId
+    const source = selected.value
+    const fields = { name: trimmedName.value, latitude: latitude.value, longitude: longitude.value, address: source?.address ?? null }
+    const providerPlaceId = source?.providerPlaceId
     const place = providerPlaceId && lastSearch.value
       ? await importPlace({ ...fields, ...lastSearch.value, providerPlaceId })
       : await createPlace(fields)
@@ -174,6 +223,7 @@ onBeforeUnmount(() => controller?.abort())
       <span class="cell-title">{{ chosenPlace?.name ?? '장소를 골라 주세요' }}</span>
       <span class="cell-sub">
         <template v-if="!chosenPlace">검색하거나 내 장소에서 고를 수 있어요</template>
+        <template v-else-if="chosenPlace.address">{{ chosenPlace.address }}</template>
         <template v-else-if="chosenPlace.latitude === null">좌표 없음 · 지도에는 표시되지 않아요</template>
         <template v-else>지도에 표시돼요</template>
       </span>
@@ -183,8 +233,8 @@ onBeforeUnmount(() => controller?.abort())
 
   <BottomSheet
     v-model:open="open"
-    :title="step === 'pick' ? '어디였나요?' : '이 장소로 기록할까요?'"
-    :description="step === 'pick' ? '가게 이름이나 주소로 찾거나 내 장소에서 골라 주세요.' : '핀을 확인하고 내 기록에 쓸 이름을 적어 주세요.'"
+    :title="step === 'pick' ? '어디였나요?' : step === 'rename' ? '내 장소 별명 편집' : '이 장소로 기록할까요?'"
+    :description="step === 'pick' ? '가게 이름이나 주소로 찾거나 내 장소에서 골라 주세요.' : undefined"
   >
     <!-- Step 1: search or pick -->
     <template v-if="step === 'pick'">
@@ -261,13 +311,20 @@ onBeforeUnmount(() => controller?.abort())
             <span class="cell-main"><span class="cell-title">직접 입력해서 만들기</span></span>
           </button>
         </li>
-        <li v-for="place in options" :key="place.id">
+        <li v-for="place in places" :key="place.id" class="picker-result saved-result">
           <button type="button" class="cell" :aria-pressed="placeId === place.id" @click="choose(place.id)">
             <span class="cell-main">
               <span class="cell-title">{{ place.name }}</span>
-              <span v-if="place.latitude === null" class="cell-sub">좌표 없음</span>
+              <span v-if="place.address" class="cell-sub">{{ place.address }}</span>
+              <span v-else-if="place.latitude === null" class="cell-sub">좌표 없음</span>
             </span>
             <Check v-if="placeId === place.id" class="picked" :size="20" aria-hidden="true" />
+          </button>
+          <button type="button" class="saved-action" :disabled="saving" :aria-label="`${place.name} 별명 편집`" @click="startRename(place)">
+            <PencilLine :size="17" aria-hidden="true" />
+          </button>
+          <button type="button" class="saved-action" :disabled="saving" :aria-label="`${place.name} 내 장소에서 제거`" @click="remove(place)">
+            <X :size="18" aria-hidden="true" />
           </button>
         </li>
         <li>
@@ -277,9 +334,18 @@ onBeforeUnmount(() => controller?.abort())
           </button>
         </li>
       </ul>
+      <p v-if="error" class="text-error small" role="alert">{{ error }}</p>
     </template>
 
-    <!-- Step 2: confirm pin and name -->
+    <template v-else-if="step === 'rename'">
+      <label class="field">
+        <span>별명</span>
+        <input v-model="name" type="text" maxlength="100" @keydown.enter="onEnter($event, saveName)" />
+      </label>
+      <p class="picker-help">이 장소를 사용한 기록에도 새 별명이 표시돼요.</p>
+      <p v-if="error" class="text-error small" role="alert">{{ error }}</p>
+    </template>
+
     <template v-else>
       <div v-if="selected" class="chosen">
         <span>
@@ -288,26 +354,30 @@ onBeforeUnmount(() => controller?.abort())
         </span>
         <button type="button" class="link-button" @click="step = 'pick'">바꾸기</button>
       </div>
-      <p class="picker-help">
-        <template v-if="selected && center">핀은 사진 촬영 위치에 찍어 뒀어요. 지도를 눌러 옮길 수 있어요.</template>
-        <template v-else-if="selected">점선 원 근처를 눌러 핀을 찍어 주세요.</template>
-        <template v-else>지도를 눌러 위치를 찍어 주세요.</template>
-      </p>
-      <LocationPicker :latitude="latitude" :longitude="longitude" :preview="selected" @change="onLocation" />
-      <button v-if="selected && center && (latitude !== center.latitude || longitude !== center.longitude)" type="button"
-        class="link-button" @click="onLocation(center.latitude, center.longitude)">사진 촬영 위치로 되돌리기</button>
+      <LocationPicker :latitude="latitude" :longitude="longitude" @change="onLocation" />
+      <p v-if="selected" class="picker-help">카카오맵 위치에 핀을 꽂았어요. 지도를 눌러 옮길 수 있어요.</p>
+      <div class="pin-actions">
+        <button v-if="selected && (latitude !== selected.latitude || longitude !== selected.longitude)" type="button"
+          class="link-button" @click="onLocation(selected.latitude, selected.longitude)">카카오맵 위치로</button>
+        <button v-if="center && (latitude !== center.latitude || longitude !== center.longitude)" type="button"
+          class="link-button" @click="onLocation(center.latitude, center.longitude)">사진 촬영 위치로</button>
+      </div>
 
       <label class="field">
-        <span>내 기록에 쓸 장소 이름</span>
+        <span>{{ selected ? '내 장소 별명' : '장소 이름' }}</span>
         <input v-model="name" type="text" maxlength="100" placeholder="예: 바닷가 국숫집" @keydown.enter="onEnter($event, submit)" />
       </label>
+      <p v-if="selected" class="picker-help">카카오맵 이름을 넣어 뒀어요. 저장하기 전에 원하는 별명으로 바꿀 수 있어요.</p>
       <p v-if="error" class="text-error small" role="alert">{{ error }}</p>
     </template>
 
-    <template v-if="step === 'create'" #footer>
+    <template v-if="step !== 'pick'" #footer>
       <button type="button" class="button" :disabled="saving" @click="step = 'pick'">이전</button>
-      <button type="button" class="button button-primary" :disabled="!trimmedName || saving" @click="submit">
-        {{ saving ? '만드는 중…' : latitude === null ? '좌표 없이 만들기' : '이 장소로 만들기' }}
+      <button v-if="step === 'rename'" type="button" class="button button-primary" :disabled="!trimmedName || saving" @click="saveName">
+        {{ saving ? '저장 중…' : '별명 저장' }}
+      </button>
+      <button v-else type="button" class="button button-primary" :disabled="!trimmedName || saving" @click="submit">
+        {{ saving ? '저장 중…' : '이 장소 사용' }}
       </button>
     </template>
   </BottomSheet>
@@ -335,6 +405,9 @@ onBeforeUnmount(() => controller?.abort())
 .picker-list { margin: 8px calc(-1 * var(--gutter)) 0; padding: 0; list-style: none; }
 .picker-result { display: flex; align-items: center; padding-right: var(--gutter); }
 .picker-result .cell { flex: 1; min-width: 0; }
+.pin-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.saved-action { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--text-2); }
+.saved-action:hover { background: var(--fill); }
 .result-link { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 7px 10px; border-radius: 10px; background: var(--fill); color: var(--text-2); font-size: 13px; font-weight: 600; text-decoration: none; }
 .picker-empty { margin: 16px 0 0; color: var(--text-3); font-size: 15px; }
 .picker-section { margin: 24px 0 0; color: var(--text-3); font-size: 13px; font-weight: 600; }

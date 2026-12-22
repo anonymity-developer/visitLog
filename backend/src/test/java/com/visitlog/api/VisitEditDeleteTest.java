@@ -130,7 +130,9 @@ class VisitEditDeleteTest extends ApiTestSupport {
         postJson(USER_A, "/api/v1/uploads/" + batch + "/drafts/move",
                 Map.of("photoIds", List.of(photos.get(2)), "targetDraftId", open, "targetVersion", 0))
                 .andExpect(status().isOk());
-        JsonNode visit = json(postJson(USER_A, "/api/v1/drafts/" + draft + "/confirm", Map.of("version", 1))
+        patchJson(USER_A, "/api/v1/drafts/" + draft, draftEdit(1, "2026-05-01", null, null, null, null))
+                .andExpect(status().isOk());
+        JsonNode visit = json(postJson(USER_A, "/api/v1/drafts/" + draft + "/confirm", Map.of("version", 2))
                 .andExpect(status().isCreated()));
         long id = visit.get("id").asLong();
         List<String> doomed = jdbc.sql("SELECT storage_key, thumbnail_key FROM photo WHERE id IN (:ids)")

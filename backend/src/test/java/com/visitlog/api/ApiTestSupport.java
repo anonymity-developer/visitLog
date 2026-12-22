@@ -187,10 +187,17 @@ public abstract class ApiTestSupport {
     protected JsonNode confirmedVisit(long userId, String key, int photoCount, String localDate, String localTime,
                                       Long placeId) throws Exception {
         long draftId = upload(userId, key, jpegs(key + "-", photoCount)).get("draftIds").get(0).asLong();
-        patchJson(userId, "/api/v1/drafts/" + draftId, draftEdit(0, localDate, localTime, placeId, null, null))
+        patchJson(userId, "/api/v1/drafts/" + draftId, draftEdit(0, localDate == null ? "2026-01-01" : localDate, localTime, placeId, null, null))
                 .andExpect(status().isOk());
-        return json(postJson(userId, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 1))
+        JsonNode visit = json(postJson(userId, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 1))
                 .andExpect(status().isCreated()));
+        if (localDate != null) {
+            return visit;
+        }
+        // Simulate a legacy visit created before dates became required for confirmation.
+        long visitId = visit.get("id").asLong();
+        jdbc.sql("UPDATE visit SET local_date = NULL WHERE id = :id").param("id", visitId).update();
+        return json(getAs(userId, "/api/v1/visits/" + visitId).andExpect(status().isOk()));
     }
 
     protected JsonNode createPlace(long userId, String name, Double latitude, Double longitude) throws Exception {

@@ -6,6 +6,7 @@ const props = defineProps<{
   latitude: number | null
   longitude: number | null
   preview?: { latitude: number; longitude: number } | null
+  editable?: boolean
 }>()
 
 const emit = defineEmits<{ change: [latitude: number | null, longitude: number | null] }>()
@@ -17,13 +18,12 @@ let unmounted = false
 function syncMarker() {
   if (!map) return
   map.setPoint(props.latitude === null || props.longitude === null
-    ? null
+    ? props.preview ?? null
     : { latitude: props.latitude, longitude: props.longitude })
 }
 
 function showPreview() {
   if (!map) return
-  map.setRing(props.preview ?? null)
   if (props.preview) map.setView(props.preview, 15)
 }
 
@@ -36,6 +36,7 @@ onMounted(async () => {
   }
   map = created
   map.onClick(({ latitude, longitude }) => {
+    if (props.editable === false) return
     emit('change', Number(latitude.toFixed(6)), Number(longitude.toFixed(6)))
   })
   syncMarker()
@@ -48,7 +49,10 @@ onMounted(async () => {
 })
 
 watch(() => [props.latitude, props.longitude], syncMarker)
-watch(() => props.preview, showPreview)
+watch(() => props.preview, () => {
+  syncMarker()
+  showPreview()
+})
 
 onBeforeUnmount(() => {
   unmounted = true
@@ -60,12 +64,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="location-picker">
     <div ref="container" class="mini-map" data-vaul-no-drag role="application" aria-label="지도에서 위치를 눌러 좌표 지정"></div>
-    <p class="small muted">
+    <p v-if="editable !== false && !preview" class="small muted">
       <template v-if="latitude !== null && longitude !== null">
         좌표 {{ latitude.toFixed(5) }}, {{ longitude.toFixed(5) }}
         <button type="button" class="link-button" @click="emit('change', null, null)">좌표 지우기</button>
       </template>
       <template v-else>지도를 눌러 위치를 고르세요. 좌표 없이 만들면 지도에는 표시되지 않아요.</template>
     </p>
+    <p v-else-if="editable !== false" class="small muted">지도를 눌러 기록에 저장할 핀을 찍을 수 있어요.</p>
   </div>
 </template>

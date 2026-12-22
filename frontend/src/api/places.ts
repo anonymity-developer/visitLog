@@ -5,6 +5,10 @@ export const listPlaces = (signal?: AbortSignal) => apiRequest<Place[]>('GET', '
 
 export const createPlace = (request: CreatePlaceRequest) => apiRequest<Place>('POST', '/places', { json: request })
 
+export const renamePlace = (id: number, name: string) => apiRequest<Place>('PATCH', `/places/${id}`, { json: { name } })
+
+export const removeSavedPlace = (id: number) => apiRequest<void>('DELETE', `/places/${id}`)
+
 export type PlaceCategory = 'food' | 'cafe' | 'tourism' | 'culture'
 export interface PlaceSearch {
   mode: 'keyword' | 'address' | 'nearby'

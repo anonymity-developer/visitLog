@@ -9,6 +9,26 @@ import org.junit.jupiter.api.Test;
 
 class WeatherReadTest extends ApiTestSupport {
     @Test
+    void draftWeatherOnlyUsesTheOwnersSavedLocationAndDate() throws Exception {
+        long place = createPlace(USER_A, "합성 날씨 장소", 37.56741, 126.97891).get("id").asLong();
+        long draftId = upload(USER_A, "draft-weather", jpegs("weather-", 1)).get("draftIds").get(0).asLong();
+        String draft = "/api/v1/drafts/" + draftId;
+        jdbc.sql("""
+                INSERT INTO daily_weather (local_date, latitude, longitude, next_attempt_at, weather_code,
+                    low_c, high_c, time_zone, provisional, fetched_at)
+                VALUES (:d, 37.57, 126.98, CURRENT_TIMESTAMP, 2, 12, 20, 'Asia/Seoul', FALSE, CURRENT_TIMESTAMP)
+                """).param("d", LocalDate.of(2026, 4, 17)).update();
+
+        getAs(USER_A, draft + "/weather").andExpect(status().isNoContent());
+        patchJson(USER_A, draft, draftEdit(0, "2026-04-17", null, place, null, null)).andExpect(status().isOk());
+        assertThat(json(getAs(USER_A, draft + "/weather").andExpect(status().isOk())).path("code").asInt())
+                .isEqualTo(2);
+        getAs(USER_B, draft + "/weather").andExpect(status().isNotFound());
+        patchJson(USER_A, draft, draftEdit(1, "2026-04-18", null, place, null, null)).andExpect(status().isOk());
+        getAs(USER_A, draft + "/weather").andExpect(status().isNoContent());
+    }
+
+    @Test
     void onlyReturnsWeatherForOwnedVisitsAtTheirCurrentPlaceAndLocalDate() throws Exception {
         long place = createPlace(USER_A, "날씨 장소", 37.56741, 126.97891).get("id").asLong();
         long visit = confirmedVisit(USER_A, "weather-sample", 1, "2026-05-01", null, place).get("id").asLong();
