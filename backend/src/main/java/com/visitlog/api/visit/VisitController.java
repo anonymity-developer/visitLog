@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.visitlog.api.common.CurrentUser;
+import com.visitlog.api.common.PageQuery;
 
 @RestController
 @RequestMapping("/api/v1/visits")
@@ -31,6 +32,17 @@ public class VisitController {
                                @RequestParam(name = "to", required = false) String to,
                                @RequestParam(name = "placeId", required = false) Long placeId) {
         return visits.list(user, from, to, placeId);
+    }
+
+    @GetMapping("/page")
+    public PageQuery.Page<VisitDto> page(CurrentUser user,
+                                       @RequestParam(name = "order", required = false) String order,
+                                       @RequestParam(name = "limit", required = false) String limit,
+                                       @RequestParam(name = "cursor", required = false) String cursor,
+                                       @RequestParam(name = "from", required = false) String from,
+                                       @RequestParam(name = "to", required = false) String to,
+                                       @RequestParam(name = "dates", required = false) String dates) {
+        return visits.page(user, PageQuery.parse(order, limit), cursor, from, to, dates);
     }
 
     @GetMapping("/map")

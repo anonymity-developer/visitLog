@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Inputs;
+import com.visitlog.api.common.PageQuery;
 import com.visitlog.api.common.RatingInput;
 import com.visitlog.api.photo.PhotoDto;
 import com.visitlog.api.photo.PhotoQueries;
@@ -67,6 +68,89 @@ public class VisitService {
     }
 
     private record Range(LocalDate from, LocalDate to) {
+    }
+
+    private record VisitPosition(LocalDate localDate, LocalTime localTime, long id) {
+
+        static VisitPosition parse(String key) {
+            String[] fields = key.split(",", -1);
+            if (fields.length != 3) {
+                throw PageQuery.invalidCursor();
+            }
+            try {
+                long id = Long.parseLong(fields[2]);
+                if (id < 1) {
+                    throw PageQuery.invalidCursor();
+                }
+                return new VisitPosition(fields[0].isEmpty() ? null : LocalDate.parse(fields[0]),
+                        fields[1].isEmpty() ? null : LocalTime.parse(fields[1]), id);
+            } catch (java.time.format.DateTimeParseException | NumberFormatException e) {
+                throw PageQuery.invalidCursor();
+            }
+        }
+
+        static String key(VisitRow row) {
+            return Objects.toString(row.localDate(), "") + "," + Objects.toString(row.localTime(), "") + "," + row.id();
+        }
+    }
+
+    public PageQuery.Page<VisitDto> page(CurrentUser user, PageQuery page, String cursor,
+                                         String from, String to, String dates) {
+        Range range = range(from, to);
+        boolean unknown = switch (dates == null ? "all" : dates) {
+            case "all" -> false;
+            case "unknown" -> true;
+            default -> throw ApiException.validation("dates는 all 또는 unknown이어야 합니다.");
+        };
+        if (unknown && (range.from() != null || range.to() != null)) {
+            throw ApiException.validation("날짜 미상 조회에는 기간을 지정할 수 없습니다.");
+        }
+
+        String scope = "visits|" + user.id() + "|" + unknown + "|" + range.from() + "|" + range.to();
+        String key = page.key(cursor, scope);
+        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM visit WHERE user_id = :u");
+        Map<String, Object> params = new HashMap<>();
+        params.put("u", user.id());
+        params.put("limit", page.limit() + 1);
+        appendRange(sql, params, range, "");
+        if (unknown) {
+            sql.append(" AND local_date IS NULL");
+        }
+        if (key != null) {
+            VisitPosition position = VisitPosition.parse(key);
+            if ((unknown && position.localDate() != null) ||
+                    (position.localDate() == null && (range.from() != null || range.to() != null))) {
+                throw PageQuery.invalidCursor();
+            }
+            appendSeek(sql, params, position, page.comparison());
+        }
+        String direction = page.direction();
+        sql.append(" ORDER BY (local_date IS NULL), local_date").append(direction)
+                .append(", (local_time IS NULL), local_time").append(direction)
+                .append(", id").append(direction).append(" LIMIT :limit");
+        List<VisitRow> rows = jdbc.sql(sql.toString()).params(params).query(VisitRow::map).list();
+        boolean hasMore = rows.size() > page.limit();
+        List<VisitRow> items = hasMore ? rows.subList(0, page.limit()) : rows;
+        String next = hasMore ? page.cursor(scope, VisitPosition.key(items.getLast())) : null;
+        return new PageQuery.Page<>(assemble(user.id(), items), next);
+    }
+
+    private static void appendSeek(StringBuilder sql, Map<String, Object> params, VisitPosition position,
+                                   String comparison) {
+        params.put("cursorId", position.id());
+        String afterTime = "local_time IS NULL AND id" + comparison + ":cursorId";
+        if (position.localTime() != null) {
+            params.put("cursorTime", position.localTime());
+            afterTime = "local_time" + comparison + ":cursorTime OR local_time IS NULL"
+                    + " OR (local_time = :cursorTime AND id" + comparison + ":cursorId)";
+        }
+        if (position.localDate() == null) {
+            sql.append(" AND local_date IS NULL AND (").append(afterTime).append(")");
+        } else {
+            params.put("cursorDate", position.localDate());
+            sql.append(" AND (local_date").append(comparison).append(":cursorDate OR local_date IS NULL")
+                    .append(" OR (local_date = :cursorDate AND (").append(afterTime).append(")))");
+        }
     }
 
     public List<VisitDto> list(CurrentUser user, String fromRaw, String toRaw, Long placeId) {

@@ -4,6 +4,21 @@ import { apiRequest } from './client'
 export const listVisits = (query: VisitQuery, signal?: AbortSignal) =>
   apiRequest<Visit[]>('GET', '/visits', { query: { from: query.from, to: query.to, placeId: query.placeId }, signal })
 
+export type VisitOrder = 'newest' | 'oldest'
+
+interface VisitPageQuery extends Pick<VisitQuery, 'from' | 'to'> {
+  order: VisitOrder
+  dates: 'all' | 'unknown'
+  limit?: number
+  cursor?: string | null
+}
+
+export const listVisitPage = (query: VisitPageQuery, signal?: AbortSignal) =>
+  apiRequest<{ items: Visit[]; nextCursor: string | null }>('GET', '/visits/page', {
+    query: { ...query },
+    signal,
+  })
+
 export const listMapPins = (query: Pick<VisitQuery, 'from' | 'to'>, signal?: AbortSignal) =>
   apiRequest<MapPin[]>('GET', '/visits/map', { query: { from: query.from, to: query.to }, signal })
 
