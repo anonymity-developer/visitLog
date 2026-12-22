@@ -26,4 +26,29 @@ class WeatherReadTest extends ApiTestSupport {
                 .andExpect(status().isOk());
         assertThat(json(getAs(USER_A, path).andExpect(status().isOk())).isEmpty()).isTrue();
     }
+
+    @Test
+    void sameDayVisitsShareAnAreaOnlyWhenTheirLocationsShareWeather() throws Exception {
+        String date = "2026-06-01";
+        long seoul = createPlace(USER_A, "합성 서울 방문지", 37.56741, 126.97891).get("id").asLong();
+        long nearby = createPlace(USER_A, "합성 인근 방문지", 37.5691, 126.9801).get("id").asLong();
+        long busan = createPlace(USER_A, "합성 부산 방문지", 35.1851, 129.071).get("id").asLong();
+        long first = confirmedVisit(USER_A, "weather-seoul", 1, date, null, seoul).get("id").asLong();
+        long second = confirmedVisit(USER_A, "weather-nearby", 1, date, null, nearby).get("id").asLong();
+        long third = confirmedVisit(USER_A, "weather-busan", 1, date, null, busan).get("id").asLong();
+        jdbc.sql("""
+                INSERT INTO daily_weather (local_date, latitude, longitude, next_attempt_at, weather_code,
+                    low_c, high_c, time_zone, provisional, fetched_at)
+                VALUES (:d, 37.57, 126.98, CURRENT_TIMESTAMP, 0, 12, 22, 'Asia/Seoul', FALSE, CURRENT_TIMESTAMP),
+                       (:d, 35.19, 129.07, CURRENT_TIMESTAMP, 61, 14, 20, 'Asia/Seoul', FALSE, CURRENT_TIMESTAMP)
+                """).param("d", LocalDate.parse(date)).update();
+
+        var weather = json(getAs(USER_A, "/api/v1/visits/weather?visitIds=" + first + "," + second + "," + third)
+                .andExpect(status().isOk()));
+        assertThat(weather.size()).isEqualTo(3);
+        assertThat(weather.path(Long.toString(first)).path("areaKey").asText())
+                .isNotEmpty().isEqualTo(weather.path(Long.toString(second)).path("areaKey").asText())
+                .isNotEqualTo(weather.path(Long.toString(third)).path("areaKey").asText());
+        assertThat(weather.path(Long.toString(third)).path("code").asInt()).isEqualTo(61);
+    }
 }

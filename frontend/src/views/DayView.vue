@@ -9,14 +9,28 @@ import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
-import { useVisitWeather } from '../composables/useVisitWeather'
+import { useVisitWeather, type VisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
 
 const props = defineProps<{ localDate: string }>()
 const journal = ref<Journal | null>(null)
 const visits = ref<Visit[]>([])
-const weather = useVisitWeather(() => visits.value.map(({ id }) => id))
-const representative = computed(() => visits.value.find((visit) => weather.value[visit.id]))
+const locatedVisits = computed(() => visits.value.filter(({ place }) => place?.latitude != null && place.longitude != null))
+const weather = useVisitWeather(() => locatedVisits.value.map(({ id }) => id))
+const weatherAreas = computed(() => {
+  const areas = new Map<string, { places: Map<number, string>; conditions: VisitWeather }>()
+  for (const visit of locatedVisits.value) {
+    const conditions = weather.value[visit.id]
+    if (!conditions || !visit.place) continue
+    const area = areas.get(conditions.areaKey) ?? { places: new Map<number, string>(), conditions }
+    area.places.set(visit.place.id, visit.place.name)
+    areas.set(conditions.areaKey, area)
+  }
+  return [...areas.entries()].map(([key, { places, conditions }]) => {
+    const names = [...places.values()]
+    return { key, name: names[0], otherPlaces: names.length - 1, conditions }
+  })
+})
 const form = reactive<{ title: string; body: string; mood: Mood | null }>({ title: '', body: '', mood: null })
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const busy = ref<'save' | 'delete' | null>(null)
@@ -118,8 +132,6 @@ onBeforeUnmount(() => controller?.abort())
   <section class="page-head">
     <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 하루 기록</p>
     <h1>{{ formatLocalDate(localDate) }}</h1>
-    <WeatherLabel v-if="state === 'ready' && representative && weather[representative.id]"
-      :weather="weather[representative.id]" :region="representative.place?.name" full />
   </section>
 
   <StateMessage v-if="state === 'loading'" kind="loading" title="하루 기록을 불러오는 중이에요" />
@@ -128,6 +140,29 @@ onBeforeUnmount(() => controller?.abort())
   <div v-else class="day-layout">
     <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
       <h2 class="panel-title">하루 일기</h2>
+      <section class="journal-weather" aria-labelledby="journal-weather-title">
+        <h3 id="journal-weather-title">이날 방문지 날씨</h3>
+        <p v-if="!locatedVisits.length" class="small muted">이 날짜에 위치를 기록한 방문이 있으면 날씨가 자동으로 표시돼요.</p>
+        <p v-else-if="!weatherAreas.length" class="small muted" role="status">표시할 방문지 날씨가 아직 없어요.</p>
+        <template v-else>
+          <ul class="journal-weather-list">
+            <li v-for="area in weatherAreas.slice(0, 2)" :key="area.key">
+              <strong>{{ area.name }}<template v-if="area.otherPlaces"> 외 {{ area.otherPlaces }}곳</template></strong>
+              <WeatherLabel :weather="area.conditions" />
+            </li>
+          </ul>
+          <details v-if="weatherAreas.length > 2" :key="localDate">
+            <summary>외 {{ weatherAreas.length - 2 }}곳</summary>
+            <ul class="journal-weather-list">
+              <li v-for="area in weatherAreas.slice(2)" :key="area.key">
+                <strong>{{ area.name }}<template v-if="area.otherPlaces"> 외 {{ area.otherPlaces }}곳</template></strong>
+                <WeatherLabel :weather="area.conditions" />
+              </li>
+            </ul>
+          </details>
+          <a class="small" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+        </template>
+      </section>
       <fieldset :disabled="busy !== null" class="journal-fields">
         <fieldset class="mood-group">
           <legend>오늘의 감정 <em class="optional">선택</em></legend>
@@ -181,6 +216,12 @@ onBeforeUnmount(() => controller?.abort())
 
 <style scoped>
 .day-layout { display: grid; gap: 1rem; align-items: start; }
+.journal-weather { margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+.journal-weather h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+.journal-weather p { margin: 0; }
+.journal-weather-list { list-style: none; padding: 0; margin: 0.35rem 0; }
+.journal-weather-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.65rem; }
+.journal-weather summary { cursor: pointer; margin-bottom: 0.35rem; }
 .journal-fields, .mood-group { border: 0; padding: 0; margin: 0; min-width: 0; }
 .mood-group { margin-bottom: 1rem; }
 .mood-group legend { padding: 0; margin-bottom: .4rem; font-weight: 600; }

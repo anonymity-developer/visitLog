@@ -83,12 +83,12 @@ function showDayOnMap(date: string) {
   void router.push('/map')
 }
 
-const now = new Date()
-const diaryDay = ref([
-  String(now.getFullYear()),
-  String(now.getMonth() + 1).padStart(2, '0'),
-  String(now.getDate()).padStart(2, '0'),
-].join('-'))
+const diaryDay = ref(new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).format(new Date()))
 
 function openDiary() {
   if (diaryDay.value) void router.push(`/days/${diaryDay.value}`)

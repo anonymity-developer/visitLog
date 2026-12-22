@@ -24,7 +24,8 @@ class WeatherController {
         this.enabled = enabled;
     }
 
-    record Weather(int code, BigDecimal lowC, BigDecimal highC, String timeZone, boolean provisional) {
+    record Weather(int code, BigDecimal lowC, BigDecimal highC, String timeZone, boolean provisional,
+                   String areaKey) {
     }
 
     @GetMapping("/api/v1/visits/weather/capabilities")
@@ -39,7 +40,7 @@ class WeatherController {
         }
         Map<Long, Weather> result = new LinkedHashMap<>();
         jdbc.sql("""
-                SELECT v.id, w.weather_code, w.low_c, w.high_c, w.time_zone, w.provisional
+                SELECT v.id, w.weather_code, w.low_c, w.high_c, w.time_zone, w.provisional, w.latitude, w.longitude
                 FROM visit v JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
                 JOIN daily_weather w ON w.local_date = v.local_date
                     AND w.latitude = ROUND(p.latitude, 2) AND w.longitude = ROUND(p.longitude, 2)
@@ -47,7 +48,9 @@ class WeatherController {
                 """).param("u", user.id()).param("ids", visitIds).query(rs -> {
                     while (rs.next()) {
                         result.put(rs.getLong(1), new Weather(rs.getInt(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
-                                rs.getString(5), rs.getBoolean(6)));
+                                rs.getString(5), rs.getBoolean(6),
+                                rs.getBigDecimal(7).stripTrailingZeros().toPlainString() + ","
+                                        + rs.getBigDecimal(8).stripTrailingZeros().toPlainString()));
                     }
                     return result;
                 });
