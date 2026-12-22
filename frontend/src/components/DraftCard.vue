@@ -13,6 +13,7 @@ import type { DraftFields, DraftForm } from '../types/ui'
 import GroupingEvidence from './GroupingEvidence.vue'
 import PhotoThumb from './PhotoThumb.vue'
 import PlacePicker from './PlacePicker.vue'
+import StarScore from './ui/StarScore.vue'
 
 const props = defineProps<{
   draft: Draft
@@ -193,11 +194,9 @@ function revert() {
         <dt>장소</dt>
         <dd>{{ draft.place?.name ?? '장소 미정' }}</dd>
       </div>
-      <div>
+      <div v-if="draft.visitId !== null && weather[draft.visitId]">
         <dt>날씨</dt>
-        <dd><WeatherLabel v-if="draft.visitId !== null && weather[draft.visitId]" :weather="weather[draft.visitId]" />
-          <span v-else>날씨 정보 없음</span>
-        </dd>
+        <dd><WeatherLabel :weather="weather[draft.visitId]" /></dd>
       </div>
       <div v-if="draft.note">
         <dt>소감</dt>
@@ -205,7 +204,7 @@ function revert() {
       </div>
       <div v-if="draft.rating">
         <dt>내 별점</dt>
-        <dd>★ {{ draft.rating }} / 5</dd>
+        <dd><StarScore :value="draft.rating" /></dd>
       </div>
       <RouterLink v-if="draft.visitId !== null" :to="`/visits/${draft.visitId}`" class="button button-small">방문 기록 보기</RouterLink>
     </dl>

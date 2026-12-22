@@ -101,7 +101,7 @@ function showDayOnMap(date: string) {
   </div>
   <div v-if="unknownOnly" id="unknown-visits" class="unknown-banner">
     <span>
-      <strong>날짜 미상 방문만 보는 중</strong>
+      <strong>날짜 미정 방문만 보는 중</strong>
       <small>방문을 열어 날짜를 넣으면 캘린더와 지도에도 보여요</small>
     </span>
     <RouterLink to="/timeline" class="button button-small button-tonal">전체 보기</RouterLink>
@@ -113,10 +113,10 @@ function showDayOnMap(date: string) {
   <StateMessage
     v-else-if="groups.length === 0"
     kind="empty"
-    :title="unknownOnly ? '날짜 미상 방문이 없어요' : filter.from.value || filter.to.value ? '이 기간에 기록이 없어요' : '아직 기록이 없어요'"
+    :title="unknownOnly ? '날짜 미정 방문이 없어요' : filter.from.value || filter.to.value ? '이 기간에 기록이 없어요' : '아직 기록이 없어요'"
     description="사진을 올려 방문을 확정해 보세요."
   >
-    <RouterLink to="/upload" class="button button-primary">사진 올리기</RouterLink>
+    <RouterLink to="/upload" class="button button-primary">기록 남기기</RouterLink>
   </StateMessage>
 
   <ol v-else class="days">
@@ -170,7 +170,7 @@ function showDayOnMap(date: string) {
   </div>
 
   <section v-if="dayJournal" class="day-journal" aria-labelledby="day-journal-title">
-    <h2 id="day-journal-title" class="day-journal-head">이 날 일기</h2>
+    <h2 id="day-journal-title" class="day-journal-head">이날 일기</h2>
     <RouterLink v-if="dayJournal.journal" :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="day-journal-card press">
       <span class="day-journal-mood" aria-hidden="true">{{ dayMood?.icon ?? '📔' }}</span>
       <span class="cell-main">
@@ -182,7 +182,7 @@ function showDayOnMap(date: string) {
     <div v-else class="day-journal-card is-empty">
       <span class="day-journal-mood" aria-hidden="true">✏️</span>
       <span class="cell-main">
-        <span class="cell-title">아직 이 날 일기가 없어요</span>
+        <span class="cell-title">아직 이날 일기가 없어요</span>
         <span class="cell-sub">기분과 한 줄을 남겨 보세요</span>
       </span>
       <RouterLink :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="button button-small button-primary">

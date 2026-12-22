@@ -13,7 +13,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: '기록장' } },
-    { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
+    { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '기록 남기기' } },
     {
       path: '/uploads/:batchId(\\d+)',
       name: 'drafts',

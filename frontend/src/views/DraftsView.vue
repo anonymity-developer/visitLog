@@ -11,11 +11,15 @@ import NoticeBar from '../components/NoticeBar.vue'
 import StateMessage from '../components/StateMessage.vue'
 import { ANALYSIS_POLL_MS, analysisStatusLabel, isAnalysisActive } from '../composables/analysisStatus'
 import { draftSummary, draftTitle } from '../composables/draftLabel'
+import { useConfirm } from '../composables/useConfirm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
+import { useToast } from '../composables/useToast'
 import type { Draft, Photo, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
 const props = defineProps<{ batchId: number }>()
+const toast = useToast()
+const { ask } = useConfirm()
 
 type LoadState = 'loading' | 'ready' | 'not-found' | 'error'
 
@@ -108,11 +112,12 @@ async function appendPhotos(event: Event) {
       batchId: props.batchId,
       signal: appendController.signal,
     })
-    notice.value = {
-      kind: data.rejected.length ? 'info' : 'success',
-      text: `사진 ${data.accepted.length}장을 추가했어요.` + (data.rejected.length
-        ? ` 올리지 못한 파일 ${data.rejected.map((file) => file.fileName).join(', ')}` : ''),
-    }
+    if (data.rejected.length) {
+      notice.value = {
+        kind: 'info',
+        text: `사진 ${data.accepted.length}장을 추가했어요. 올리지 못한 파일 ${data.rejected.map((file) => file.fileName).join(', ')}`,
+      }
+    } else toast.show(`사진 ${data.accepted.length}장을 추가했어요.`)
     await applyBatch(await getUploadBatch(props.batchId, requests.signal))
     if (!analysisActive.value && batch.value?.editable) await reloadDrafts()
   } catch (error) {
@@ -123,14 +128,16 @@ async function appendPhotos(event: Event) {
 }
 
 async function removePhoto(photoId: number, fileName: string) {
-  if (controlsBusy.value || analysisActive.value || !window.confirm(`‘${fileName}’ 사진을 삭제할까요?`)) return
+  if (controlsBusy.value || analysisActive.value) return
+  if (!await ask({ title: '이 사진을 삭제할까요?', description: '삭제한 사진은 되돌릴 수 없어요.', confirmLabel: '삭제' })) return
+  if (controlsBusy.value || analysisActive.value) return
   changingPhotos.value = true
   try {
     await deleteUploadPhoto(props.batchId, photoId)
     batchPhotos.value = batchPhotos.value.filter((photo) => photo.id !== photoId)
     if (batch.value?.editable) await reloadDrafts()
     else await refreshBatch()
-    notice.value = { kind: 'success', text: '사진을 삭제했어요.' }
+    toast.show('사진을 삭제했어요.')
   } catch (error) {
     await handleFailure(error, [])
   } finally {
@@ -256,7 +263,7 @@ async function moveTo(target: Draft) {
       drafts.value = await movePhotos(props.batchId, { photoIds, targetDraftId: target.id, targetVersion: target.version })
       selected.value = new Set()
       showDraft(target.id)
-      notice.value = { kind: 'success', text: `사진 ${photoIds.length}장을 옮겼어요.` }
+      toast.show(`사진 ${photoIds.length}장을 옮겼어요.`)
       void refreshBatch()
     } catch (error) {
       await handleFailure(error, [])
@@ -334,7 +341,7 @@ async function save(draft: Draft, fields: DraftFields, baseVersion: number) {
   await withBusy([draft.id], async () => {
     try {
       replaceDraft(await updateDraft(draft.id, { version: baseVersion, ...fields }))
-      notice.value = { kind: 'success', text: '초안을 저장했어요.' }
+      toast.show('초안을 임시저장했어요.')
     } catch (error) {
       await handleFailure(error, [draft.id])
     }
@@ -351,10 +358,7 @@ async function confirm(draft: Draft, fields: DraftFields | null, baseVersion: nu
         version = saved.version
       }
       const { status } = await confirmDraft(draft.id, { version })
-      notice.value = {
-        kind: 'success',
-        text: status === 200 ? '이미 확정된 초안이라 기존 방문을 그대로 두었어요.' : '방문으로 확정했어요. 타임라인과 지도에서 볼 수 있어요.',
-      }
+      toast.show(status === 200 ? '이미 확정된 초안이에요.' : '방문으로 확정했어요.')
       await reloadDrafts()
     } catch (error) {
       await handleFailure(error, [draft.id])
@@ -420,7 +424,7 @@ onBeforeUnmount(() => {
     title="업로드를 찾을 수 없어요"
     description="삭제됐거나 다른 사용자의 업로드일 수 있어요. 오른쪽 위 사용자를 확인해 주세요."
   >
-    <RouterLink to="/upload" class="button">사진 올리기로</RouterLink>
+    <RouterLink to="/upload" class="button">기록 남기기로</RouterLink>
   </StateMessage>
   <StateMessage v-else-if="state === 'error'" kind="error" title="초안을 불러오지 못했어요" :description="loadError" @retry="loadAll" />
 
@@ -514,7 +518,7 @@ onBeforeUnmount(() => {
       title="남은 초안이 없어요"
       description="사진을 추가하면 방문 초안이 생겨요."
     >
-      <RouterLink to="/upload" class="button">사진 올리기</RouterLink>
+      <RouterLink to="/upload" class="button">기록 남기기</RouterLink>
     </StateMessage>
 
     <nav v-if="drafts.length" ref="draftStrip" class="draft-strip" aria-label="방문 초안 선택">
