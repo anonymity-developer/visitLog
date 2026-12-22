@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookOpen, ChevronRight, MapPin, PenLine, Search, Users } from 'lucide-vue-next'
+import { ChevronRight, MapPin, Search, Users } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { getJournal, moodFor, type Journal } from '../api/journals'
@@ -97,9 +97,7 @@ function showDayOnMap(date: string) {
     kind="empty"
     :title="filter.from.value || filter.to.value ? '이 기간에 기록이 없어요' : '아직 기록이 없어요'"
     description="사진을 올려 기록을 남겨 보세요."
-  >
-    <RouterLink to="/upload" class="button button-primary">기록 남기기</RouterLink>
-  </StateMessage>
+  />
 
   <ol v-else class="days">
     <li
@@ -152,22 +150,22 @@ function showDayOnMap(date: string) {
 
   <section v-if="dayJournal" class="day-journal" aria-labelledby="day-journal-title">
     <h2 id="day-journal-title" class="day-journal-head">이날 일기</h2>
-    <RouterLink v-if="dayJournal.journal" :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="day-journal-card press">
-      <span class="day-journal-mood" aria-hidden="true">{{ dayMood?.icon ?? '📔' }}</span>
+    <RouterLink v-if="dayJournal.journal" :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="diary-card press">
+      <span class="diary-card-mood" aria-hidden="true">{{ dayMood?.icon ?? '📔' }}</span>
       <span class="cell-main">
         <span class="cell-title">{{ dayJournal.journal.title || (dayMood ? `${dayMood.label} 하루` : '제목 없는 일기') }}</span>
-        <span v-if="dayExcerpt" class="day-journal-body">{{ dayExcerpt }}</span>
+        <span v-if="dayExcerpt" class="diary-card-body">{{ dayExcerpt }}</span>
       </span>
-      <BookOpen class="cell-chevron" :size="20" aria-hidden="true" />
+      <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
     </RouterLink>
-    <div v-else class="day-journal-card is-empty">
-      <span class="day-journal-mood" aria-hidden="true">✏️</span>
+    <div v-else class="diary-card">
+      <span class="diary-card-mood" aria-hidden="true">✏️</span>
       <span class="cell-main">
         <span class="cell-title">아직 이날 일기가 없어요</span>
         <span class="cell-sub">기분과 한 줄을 남겨 보세요</span>
       </span>
       <RouterLink :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="button button-small button-primary">
-        <PenLine :size="15" aria-hidden="true" /> 일기 쓰기
+        일기 쓰기
       </RouterLink>
     </div>
   </section>
@@ -187,8 +185,4 @@ function showDayOnMap(date: string) {
 
 .day-journal { margin-top: 24px; }
 .day-journal-head { margin: 0 2px 10px; font-size: 17px; font-weight: 700; }
-.day-journal-card { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
-.day-journal-mood { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 16px; background: var(--fill); font-size: 22px; }
-.day-journal-body { display: block; margin-top: 2px; color: var(--text-2); font-size: 14px; line-height: 1.5; white-space: pre-line; }
-.day-journal-card.is-empty .button { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 </style>
