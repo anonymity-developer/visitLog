@@ -1305,9 +1305,14 @@ textarea:disabled {
    on the left, the primary one widest on the right. */
 .form-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .form-head .panel-title { margin: 0; }
+/* Diary card: the timeline's day card and the journal list share it. */
+.diary-card { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
+.diary-card-mood { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 16px; background: var(--fill); font-size: 22px; }
+.diary-card-body { display: -webkit-box; margin-top: 2px; overflow: hidden; color: var(--text-2); font-size: 14px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.diary-card > .button { flex: none; }
+
 .form-actions { display: flex; gap: 8px; margin-top: 24px; }
 .form-actions .button { flex: 1 1 0; min-width: 0; }
-.form-actions .button-primary { flex-grow: 1.4; }
 
 .form-head-actions { display: flex; gap: 6px; }
 .visit-no-map { display: block; margin-top: 2px; font-weight: 400; }
