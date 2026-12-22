@@ -20,7 +20,7 @@ const sky = computed(() => {
     <span aria-hidden="true">{{ sky[0] }}</span> {{ sky[1] }} · {{ weather.lowC }}° / {{ weather.highC }}°
     <template v-if="full">
       <span v-if="region"> · {{ region }} 일대</span> ·
-      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+      <span class="weather-source">Open-Meteo</span>
     </template>
   </span>
 </template>

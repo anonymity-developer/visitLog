@@ -102,7 +102,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
           v-bind="dayProps"
           :class="['mood-cell', { 'has-mood': moodOn(day.id), 'has-visit': visitDays.has(day.id), 'is-today-cell': day.id === today }]"
           :style="moodOn(day.id) ? { background: moodOn(day.id)!.tint } : undefined"
-          :aria-label="[dayProps['aria-label'], visitDays.has(day.id) ? '방문 기록 있음' : '', moodOn(day.id) ? `기분 ${moodOn(day.id)!.label}` : ''].filter(Boolean).join(', ')"
+          :aria-label="[dayProps['aria-label'], visitDays.has(day.id) ? '기록 있음' : '', moodOn(day.id) ? `기분 ${moodOn(day.id)!.label}` : ''].filter(Boolean).join(', ')"
           v-on="dayEvents"
         >
           <span class="mood-num">{{ day.label }}</span>
@@ -130,7 +130,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
     </RouterLink>
 
     <p class="calendar-legend">
-      <span><i class="ring-visit"></i>방문</span>
+      <span><i class="ring-visit"></i>기록</span>
       <span>😊 일기</span>
     </p>
   </div>

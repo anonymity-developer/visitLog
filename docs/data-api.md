@@ -35,7 +35,7 @@
 | `GET /api/v1/visits` | `from`, `to`, `placeId`, `q`, `cursor`로 조회. 날짜 미상은 기간을 지정하지 않았을 때만 포함 |
 | `GET /api/v1/visits/map` | `from`, `to`, 선택 영역 `bounds`에 맞는 장소별 핀과 방문 수 |
 | `GET /api/v1/visits/{visitId}` | 방문 상세 |
-| `PATCH /api/v1/visits/{visitId}` | version과 함께 날짜·장소·동행인·메모 수정. 별점은 후속 |
+| `PATCH /api/v1/visits/{visitId}` | version과 함께 날짜·장소·동행인·메모 수정. 날짜는 필수이며 비우면 `400`이다(확정과 같은 규칙). 별점은 후속 |
 | `DELETE /api/v1/visits/{visitId}?version=` | `204`. 방문, 원본 초안, 사진을 함께 삭제 |
 | `GET /api/v1/photos/{photoId}/thumbnail` | 사용자 소유권 확인 뒤 썸네일 반환 |
 
@@ -102,7 +102,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 스키마는 `V3__visit_edit_delete.sql`이다. `visit.version`(기존 행은 0)을 추가하고 `visit.local_date`를 nullable로 바꾼다.
 
-- **날짜 미상.** `localDate`가 null인 방문이다. `from`과 `to`가 모두 없으면 목록과 지도에 포함하고(각 목록의 마지막), 하나라도 있으면 둘 다에서 제외한다. 날짜가 없어도 `localTime`은 그대로 저장한다.
+- **날짜 미상.** `localDate`가 null인 방문이다. 확정과 수정 모두 날짜가 필수라 새로 생기지 않으며, 이 규칙 전에 저장된 방문만 해당한다. 그런 방문은 수정할 때 날짜를 넣어야 한다. `from`과 `to`가 모두 없으면 목록과 지도에 포함하고(각 목록의 마지막), 하나라도 있으면 둘 다에서 제외한다. 날짜가 없어도 `localTime`은 그대로 저장한다.
 - **삭제 범위.** 한 트랜잭션에서 방문, 원본 초안, 사진 행과 연결을 삭제하고 커밋 뒤 원본·썸네일 파일을 지운다. 복구할 수 없다. 장소는 남긴다.
 - **업로드 배치.** 삭제 후에도 남긴다. 같은 멱등 키로 같은 파일을 다시 보내면 사진을 되살리지 않고 `200`과 남아 있는 사진·초안(없으면 빈 배열)을 돌려준다.
 - **확정된 초안.** `CONFIRMED` 초안 응답의 날짜·시각·장소·동행인·메모는 연결된 방문의 현재 값이다.

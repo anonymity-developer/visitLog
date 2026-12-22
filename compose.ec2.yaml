@@ -4,8 +4,9 @@
 #
 #   cp .env.example .env   # then fill in passwords and keys on the server
 #   docker compose -f compose.ec2.yaml up -d --build --wait     # manual build on the server
-# The Deploy workflow instead pulls images tagged with the commit (VISITLOG_IMAGE_TAG) and runs
-#   docker compose -f compose.ec2.yaml up -d --no-build --wait
+# The Deploy workflow instead pulls images tagged with the commit, records that tag as
+# VISITLOG_IMAGE_TAG in .env, and runs `docker compose -f compose.ec2.yaml up -d --no-build --wait`.
+# After editing .env on the server, the same command restarts the currently deployed version.
 name: visitlog
 
 services:

@@ -4,6 +4,7 @@ import { BookHeart, CalendarDays, ChevronLeft, House, Map as MapIcon, Plus, User
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AppToast from './components/ui/AppToast.vue'
+import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import { useCurrentUser } from './composables/useCurrentUser'
 
 const { userId, users, setUser } = useCurrentUser()
@@ -75,5 +76,6 @@ function goBack() {
     </nav>
 
     <AppToast />
+    <ConfirmDialog />
   </div>
 </template>

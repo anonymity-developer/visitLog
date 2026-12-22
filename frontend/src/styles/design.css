@@ -1430,3 +1430,14 @@ textarea:disabled {
 .page-head .button:not(.button-primary) {
   background-color: var(--card);
 }
+
+/* Shared editor layout: journal, visit edit and draft forms. Secondary actions
+   on the left, the primary one widest on the right. */
+.form-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.form-head .panel-title { margin: 0; }
+.form-actions { display: flex; gap: 8px; margin-top: 24px; }
+.form-actions .button { flex: 1 1 0; min-width: 0; }
+.form-actions .button-primary { flex-grow: 1.4; }
+
+.form-head-actions { display: flex; gap: 6px; }
+.visit-no-map { display: block; margin-top: 2px; font-weight: 400; }

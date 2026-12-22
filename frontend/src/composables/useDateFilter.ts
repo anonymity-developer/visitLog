@@ -56,7 +56,7 @@ export function toIsoDate(date: Date): string {
 
 /** "12월 20일 토요일" style heading; null means the date is unknown. */
 export function formatDayHeading(date: string | null): string {
-  if (!date || !DATE_PATTERN.test(date)) return '날짜 미상'
+  if (!date || !DATE_PATTERN.test(date)) return '날짜 미정'
   const [year, month, day] = date.split('-').map(Number)
   const weekday = new Date(year, month - 1, day).getDay()
   const sameYear = year === new Date().getFullYear()
@@ -65,7 +65,7 @@ export function formatDayHeading(date: string | null): string {
 
 /** "12월 20일" short date. */
 export function formatShortDate(date: string | null): string {
-  if (!date || !DATE_PATTERN.test(date)) return '날짜 미상'
+  if (!date || !DATE_PATTERN.test(date)) return '날짜 미정'
   const [, month, day] = date.split('-').map(Number)
   return `${month}월 ${day}일`
 }
@@ -79,15 +79,17 @@ export function formatKoreanTime(time: string | null): string {
   return `${half} ${hour}:${String(m).padStart(2, '0')}`
 }
 
-/** Formats a user-entered local date without any time zone conversion. null means the date is unknown. */
+/** "12월 20일 (토)" body-line date, with the year when it is not this year. No time zone conversion. */
 export function formatLocalDate(date: string | null): string {
-  if (!date) return '날짜 미상'
+  if (!date) return '날짜 미정'
   if (!DATE_PATTERN.test(date)) return date
   const [year, month, day] = date.split('-').map(Number)
   const weekday = new Date(year, month - 1, day).getDay()
-  return `${year}년 ${month}월 ${day}일 (${WEEKDAYS[weekday]})`
+  const sameYear = year === new Date().getFullYear()
+  return `${sameYear ? '' : `${year}년 `}${month}월 ${day}일 (${WEEKDAYS[weekday]})`
 }
 
+/** Same "오후 4:10" style as formatKoreanTime, kept for existing callers. */
 export function formatLocalTime(time: string | null): string {
-  return time ? time.slice(0, 5) : '시각 미정'
+  return formatKoreanTime(time)
 }

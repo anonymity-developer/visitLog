@@ -95,6 +95,13 @@ jobs:
           trap 'docker logout ghcr.io >/dev/null' EXIT
           export VISITLOG_IMAGE_TAG="$TAG"
           docker compose -f compose.ec2.yaml pull backend web
+          # Record the deployed tag in .env so a manual `up -d` later keeps this version
+          # instead of falling back to a stale local :latest image.
+          if grep -q '^VISITLOG_IMAGE_TAG=' .env; then
+            sed -i "s/^VISITLOG_IMAGE_TAG=.*/VISITLOG_IMAGE_TAG=$TAG/" .env
+          else
+            echo "VISITLOG_IMAGE_TAG=$TAG" >> .env
+          fi
           docker compose -f compose.ec2.yaml up -d --no-build --wait
           docker image prune -f >/dev/null
           curl -fsS http://127.0.0.1/actuator/health

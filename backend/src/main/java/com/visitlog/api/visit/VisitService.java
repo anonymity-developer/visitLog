@@ -246,6 +246,10 @@ public class VisitService {
             throw ApiException.validation("version이 필요합니다.");
         }
         LocalDate localDate = Inputs.parseDate(request.localDate(), "localDate");
+        // Like confirmation, an edit keeps the visit dated; legacy undated visits get a date when edited.
+        if (localDate == null) {
+            throw ApiException.validation("날짜를 입력해 주세요.");
+        }
         LocalTime localTime = Inputs.parseTime(request.localTime(), "localTime");
         String companion = Inputs.optionalText(request.companion(), Inputs.COMPANION_MAX, "companion");
         String note = Inputs.optionalText(request.note(), Inputs.NOTE_MAX, "note");

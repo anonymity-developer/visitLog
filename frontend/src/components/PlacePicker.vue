@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorMessage } from '../api/client'
 import { createPlace, importPlace, listImagePlaceHints, removeSavedPlace, renamePlace, searchPlaces } from '../api/places'
 import type { Coordinates, ImagePlaceHint, PlaceCandidate, PlaceCategory, PlaceSearch } from '../api/places'
+import { useConfirm } from '../composables/useConfirm'
 import { useToast } from '../composables/useToast'
 import type { Place } from '../types/api'
 import LocationPicker from './LocationPicker.vue'
@@ -20,6 +21,7 @@ const props = defineProps<{
 const placeId = defineModel<number | null>({ required: true })
 const emit = defineEmits<{ created: [place: Place]; removed: [id: number] }>()
 const toast = useToast()
+const { ask } = useConfirm()
 
 const open = ref(false)
 const step = ref<'pick' | 'create' | 'rename'>('pick')
@@ -114,7 +116,7 @@ async function saveName() {
   try {
     emit('created', await renamePlace(editingPlace.value.id, trimmedName.value))
     step.value = 'pick'
-    toast.show('별명을 수정했어요')
+    toast.show('별명을 수정했어요.')
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -123,13 +125,14 @@ async function saveName() {
 }
 
 async function remove(place: Place) {
-  if (saving.value || !window.confirm(`‘${place.name}’을 내 장소 목록에서 뺄까요? 기존 기록은 그대로 유지돼요.`)) return
+  if (saving.value) return
+  if (!await ask({ title: `‘${place.name}’을 내 장소에서 뺄까요?`, description: '기존 기록은 그대로 남아요.', confirmLabel: '빼기' })) return
   saving.value = true
   error.value = ''
   try {
     await removeSavedPlace(place.id)
     emit('removed', place.id)
-    toast.show('내 장소에서 뺐어요')
+    toast.show('내 장소에서 뺐어요.')
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {

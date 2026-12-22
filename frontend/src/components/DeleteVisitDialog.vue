@@ -29,7 +29,7 @@ function onEscape(event: Event) {
     @cancel="onEscape"
     @close="emit('close')"
   >
-    <h2 id="delete-visit-title" class="panel-title">이 방문을 삭제할까요?</h2>
+    <h2 id="delete-visit-title" class="panel-title">이 기록을 삭제할까요?</h2>
     <p id="delete-visit-description">사진 {{ photoCount }}장과 원본 초안이 함께 지워지고 되돌릴 수 없어요. 장소는 남아요.</p>
     <p v-if="error" class="text-error small" role="alert">{{ error }}</p>
     <div class="actions">
