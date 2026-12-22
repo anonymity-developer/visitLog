@@ -13,6 +13,7 @@ import type { DraftFields, DraftForm } from '../types/ui'
 import GroupingEvidence from './GroupingEvidence.vue'
 import PhotoThumb from './PhotoThumb.vue'
 import PlacePicker from './PlacePicker.vue'
+import StarScore from './ui/StarScore.vue'
 
 const props = defineProps<{
   draft: Draft
@@ -193,11 +194,9 @@ function revert() {
         <dt>장소</dt>
         <dd>{{ draft.place?.name ?? '장소 미정' }}</dd>
       </div>
-      <div>
+      <div v-if="draft.visitId !== null && weather[draft.visitId]">
         <dt>날씨</dt>
-        <dd><WeatherLabel v-if="draft.visitId !== null && weather[draft.visitId]" :weather="weather[draft.visitId]" />
-          <span v-else>날씨 정보 없음</span>
-        </dd>
+        <dd><WeatherLabel :weather="weather[draft.visitId]" /></dd>
       </div>
       <div v-if="draft.note">
         <dt>소감</dt>
@@ -205,16 +204,16 @@ function revert() {
       </div>
       <div v-if="draft.rating">
         <dt>내 별점</dt>
-        <dd>★ {{ draft.rating }} / 5</dd>
+        <dd><StarScore :value="draft.rating" /></dd>
       </div>
-      <RouterLink v-if="draft.visitId !== null" :to="`/visits/${draft.visitId}`" class="button button-small">방문 기록 보기</RouterLink>
+      <RouterLink v-if="draft.visitId !== null" :to="`/visits/${draft.visitId}`" class="button button-small">기록 보기</RouterLink>
     </dl>
 
     <!-- Open: edit form -->
     <form v-else ref="formElement" class="draft-form" novalidate @submit.prevent="save">
       <div class="form-grid">
         <label class="field" :for="fieldId('date')">
-          <span>방문 날짜 <em class="optional">필수</em></span>
+          <span>날짜 <em class="optional">필수</em></span>
           <input :id="fieldId('date')" v-model="form.localDate" type="date" required :disabled="busy" />
         </label>
         <div class="field">
@@ -228,7 +227,7 @@ function revert() {
       </div>
 
       <div class="field">
-        <label :for="fieldId('place')">위치</label>
+        <label :for="fieldId('place')">장소</label>
         <PlacePicker
           v-model="form.placeId"
           :draft-id="draft.id"
@@ -245,7 +244,7 @@ function revert() {
         <span>날씨</span>
         <WeatherLabel v-if="weatherMatchesSavedLocation && draftWeather" :weather="draftWeather" />
         <small v-else class="muted">{{
-          !form.localDate || !form.placeId ? '날짜와 위치가 필요해요.'
+          !form.localDate || !form.placeId ? '날짜와 장소가 필요해요.'
             : weatherMatchesSavedLocation ? '날씨 정보 없음'
               : '날짜와 좌표가 있는 장소를 저장하면 날씨를 조회해요.'
         }}</small>
@@ -263,7 +262,7 @@ function revert() {
       <p v-if="missingForConfirm.length" class="small muted">확정하려면 {{ missingForConfirm.join(', ') }}이 필요해요.</p>
 
       <!-- Confirm also saves pending edits, so a draft never needs saving first. -->
-      <div class="draft-actions">
+      <div class="form-actions">
         <button type="button" class="button" :disabled="!dirty || busy" @click="revert">취소</button>
         <button type="submit" class="button" :disabled="!dirty || busy">임시저장</button>
         <button type="button" class="button button-primary" :disabled="!canConfirm" @click="confirm">확정</button>
@@ -293,8 +292,6 @@ function revert() {
 .draft-form .form-grid { align-items: start; }
 .draft-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .draft-time-clear { padding: 0; font-size: 13px; line-height: inherit; }
-.draft-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 20px; }
-.draft-actions .button { width: 100%; }
 @media (max-width: 420px) {
   .draft-form .form-grid { grid-template-columns: minmax(0, 1fr); }
 }

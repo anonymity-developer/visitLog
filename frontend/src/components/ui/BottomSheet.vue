@@ -11,13 +11,19 @@ defineProps<{
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
+
+/** The app confirm dialog opens above the sheet; using it must not close the sheet. */
+function keepOpenForConfirm(event: Event) {
+  const target = (event as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent?.target ?? event.target
+  if (target instanceof Element && target.closest('.confirm-dialog')) event.preventDefault()
+}
 </script>
 
 <template>
   <DrawerRoot v-model:open="open" :dismissible="dismissible ?? true">
     <DrawerPortal>
       <DrawerOverlay class="sheet-overlay" />
-      <DrawerContent class="sheet-content">
+      <DrawerContent class="sheet-content" @interact-outside="keepOpenForConfirm" @focus-outside="keepOpenForConfirm">
         <div class="sheet-handle" aria-hidden="true"></div>
         <header class="sheet-header" :class="{ 'sr-only': hideTitle }">
           <DrawerTitle class="sheet-title">{{ title }}</DrawerTitle>

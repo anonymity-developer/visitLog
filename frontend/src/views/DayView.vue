@@ -6,19 +6,22 @@ import { deleteJournal, getJournal, MOODS, saveJournal, type Journal, type Mood 
 import { listVisits } from '../api/visits'
 import DayPhotoCarousel from '../components/DayPhotoCarousel.vue'
 import StateMessage from '../components/StateMessage.vue'
-import { formatLocalDate } from '../composables/useDateFilter'
+import { formatDayHeading } from '../composables/useDateFilter'
+import { useConfirm } from '../composables/useConfirm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
+import { useToast } from '../composables/useToast'
 import type { Visit } from '../types/api'
 
 const props = defineProps<{ localDate: string }>()
 const router = useRouter()
+const toast = useToast()
+const { ask } = useConfirm()
 const selectedDate = ref(props.localDate)
 const journal = ref<Journal | null>(null)
 const visits = ref<Visit[]>([])
 const form = reactive<{ title: string; body: string; mood: Mood | null }>({ title: '', body: '', mood: null })
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const busy = ref<'save' | 'delete' | null>(null)
-const notice = ref('')
 const failure = ref('')
 const conflict = ref(false)
 let controller: AbortController | null = null
@@ -29,7 +32,11 @@ const dirty = computed(() =>
   form.mood !== (journal.value?.mood ?? null),
 )
 /** Title and mood are required; the body is optional. */
-const hasContent = computed(() => Boolean(form.title.trim() && form.mood))
+const missing = computed(() => [
+  ...(form.mood ? [] : ['오늘의 감정']),
+  ...(form.title.trim() ? [] : ['제목']),
+])
+const hasContent = computed(() => missing.value.length === 0)
 function fill(record: Journal | null) {
   journal.value = record
   form.title = record?.title ?? ''
@@ -45,7 +52,6 @@ async function load() {
   busy.value = null
   failure.value = ''
   conflict.value = false
-  notice.value = ''
   const date = props.localDate
   try {
     const [day, records] = await Promise.all([
@@ -67,11 +73,12 @@ async function persist(action: 'save' | 'delete') {
   if (busy.value || !controller) return
   if (action === 'save' && (!dirty.value || !hasContent.value)) return
   const current = journal.value
-  if (action === 'delete' && (!current || !window.confirm('이 날 일기를 삭제할까요?'))) return
-  const signal = controller.signal
   const date = props.localDate
+  const signal = controller.signal
+  if (action === 'delete' && (!current || !await ask({ title: '이날 일기를 삭제할까요?', description: '삭제한 일기는 되돌릴 수 없어요.', confirmLabel: '삭제' }))) return
+  // The page may have moved to another day or started another request while the dialog was open.
+  if (busy.value || signal.aborted || journal.value !== current) return
   busy.value = action
-  notice.value = ''
   failure.value = ''
   conflict.value = false
   try {
@@ -79,7 +86,7 @@ async function persist(action: 'save' | 'delete') {
       await deleteJournal(date, current.version, signal)
       if (signal.aborted) return
       fill(null)
-      notice.value = '일기를 삭제했어요.'
+      toast.show('일기를 삭제했어요.')
     } else {
       const next = await saveJournal(date, {
         version: current?.version ?? null,
@@ -89,7 +96,7 @@ async function persist(action: 'save' | 'delete') {
       }, signal)
       if (signal.aborted) return
       fill(next)
-      notice.value = current ? '일기를 수정했어요.' : '일기를 저장했어요.'
+      toast.show(current ? '일기를 수정했어요.' : '일기를 저장했어요.')
     }
   } catch (error) {
     if (signal.aborted) return
@@ -102,8 +109,13 @@ async function persist(action: 'save' | 'delete') {
   }
 }
 
-function windowConfirmReload() {
-  return window.confirm('최신 일기를 불러오면 현재 작성 중인 내용이 사라져요. 다시 불러올까요?')
+async function reloadLatest() {
+  if (dirty.value && !await ask({
+    title: '최신 일기를 불러올까요?',
+    description: '지금 작성 중인 내용은 사라져요.',
+    confirmLabel: '불러오기',
+  })) return
+  await load()
 }
 
 async function openDate() {
@@ -124,7 +136,7 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section class="page-head day-head">
-    <h1>{{ formatLocalDate(localDate) }}</h1>
+    <h1>{{ formatDayHeading(localDate) }}</h1>
     <form class="day-date" @submit.prevent="openDate">
       <label for="day-date" class="sr-only">다른 날짜</label>
       <input id="day-date" v-model="selectedDate" type="date" min="1000-01-01" max="9999-12-31" required />
@@ -140,7 +152,10 @@ onBeforeUnmount(() => controller?.abort())
   <div v-else class="day-layout">
     <DayPhotoCarousel :visits="visits" />
     <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
-      <h2 class="panel-title">일기</h2>
+      <div class="form-head">
+        <h2 class="panel-title">{{ journal ? '일기 수정' : '일기 쓰기' }}</h2>
+        <button v-if="journal" type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
+      </div>
       <fieldset :disabled="busy !== null" class="journal-fields">
         <fieldset class="mood-group">
           <legend class="journal-label">오늘의 감정 <em class="optional">필수</em></legend>
@@ -160,15 +175,19 @@ onBeforeUnmount(() => controller?.abort())
           <textarea v-model="form.body" rows="6" maxlength="4000" placeholder="기억하고 싶은 장면이나 마음을 적어 보세요."></textarea>
         </label>
       </fieldset>
-      <p v-if="dirty && !hasContent" class="small muted">오늘의 감정과 제목을 입력하면 저장할 수 있어요.</p>
-      <p v-if="notice" class="muted" role="status">{{ notice }}</p>
-      <p v-if="failure" class="text-error" role="alert">{{ failure }}</p>
-      <div class="actions">
+      <div v-if="conflict" class="notice" data-kind="error" role="alert">
+        <span>
+          {{ failure }}
+          <button type="button" class="link-button" :disabled="busy !== null" @click="reloadLatest">최신 일기 불러오기</button>
+        </span>
+      </div>
+      <p v-else-if="failure" class="small text-error" role="alert">{{ failure }}</p>
+      <p v-if="missing.length" class="small muted">저장하려면 {{ missing.join(', ') }}이 필요해요.</p>
+      <div class="form-actions">
+        <button type="button" class="button" :disabled="!dirty || busy !== null" @click="fill(journal)">취소</button>
         <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null">
           {{ busy === 'save' ? '저장 중…' : journal ? '수정' : '저장' }}
         </button>
-        <button v-if="journal" type="button" class="button" :disabled="busy !== null" @click="persist('delete')">삭제</button>
-        <button v-if="conflict" type="button" class="button" @click="(!dirty || windowConfirmReload()) && load()">최신 일기 불러오기</button>
       </div>
     </form>
 
@@ -185,7 +204,7 @@ onBeforeUnmount(() => controller?.abort())
 .day-date .button { flex: none; }
 .moods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 .journal-fields, .mood-group { border: 0; padding: 0; margin: 0; min-width: 0; }
-.mood-group { margin-bottom: 1rem; }
+.mood-group { margin: 20px 0 0; }
 .mood-group legend { padding: 0; margin-bottom: 8px; }
 /* Same label style as the 제목·내용 fields below. */
 .journal-label { color: var(--text-2); font-size: 14px; font-weight: 600; }

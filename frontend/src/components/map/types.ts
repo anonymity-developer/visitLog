@@ -44,7 +44,7 @@ export function pinElement(pin: PinMarker): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'map-pin'
-  button.title = `${pin.label} · 방문 ${pin.count}번`
+  button.title = `${pin.label} · 기록 ${pin.count}개`
   button.setAttribute('aria-label', button.title)
   const body = document.createElement('span')
   body.className = pin.selected ? 'map-pin-body is-selected' : 'map-pin-body'

@@ -35,26 +35,26 @@ watch(dirty, (value) => emit('dirty-change', value), { immediate: true })
 onMounted(() => dateInput.value?.focus())
 
 function save() {
-  if (dirty.value && !props.busy) emit('save', fieldsOf(form))
+  if (dirty.value && !props.busy && form.localDate) emit('save', fieldsOf(form))
 }
 </script>
 
 <template>
   <form class="panel" :aria-labelledby="fieldId('form-title')" :aria-busy="busy" @submit.prevent="save">
-    <h2 :id="fieldId('form-title')" class="panel-title">방문 수정</h2>
+    <h2 :id="fieldId('form-title')" class="panel-title">기록 수정</h2>
     <div class="form-grid">
       <label class="field" :for="fieldId('date')">
-        <span>방문 날짜 <em class="optional">선택, 비우면 날짜 미상</em></span>
-        <input :id="fieldId('date')" ref="dateInput" v-model="form.localDate" type="date" :disabled="busy" />
+        <span>날짜 <em class="optional">필수</em></span>
+        <input :id="fieldId('date')" ref="dateInput" v-model="form.localDate" type="date" required :disabled="busy" />
       </label>
       <label class="field" :for="fieldId('time')">
-        <span>시각 <em class="optional">선택</em></span>
+        <span>시각</span>
         <input :id="fieldId('time')" v-model="form.localTime" type="time" :disabled="busy" />
       </label>
     </div>
 
     <div class="field">
-      <label :for="fieldId('place')">장소 <em class="optional">선택, 비우면 장소 미정</em></label>
+      <label :for="fieldId('place')">장소</label>
       <PlacePicker
         v-model="form.placeId"
         :input-id="fieldId('place')"
@@ -72,20 +72,21 @@ function save() {
     </label>
     <RatingPicker v-model="form.rating" :name="fieldId('rating')" :disabled="busy" />
     <label class="field" :for="fieldId('note')">
-      <span>소감 <em class="optional">선택</em></span>
+      <span>소감</span>
       <textarea :id="fieldId('note')" v-model="form.note" rows="3" maxlength="1000" :disabled="busy"></textarea>
     </label>
 
     <div v-if="conflict" class="notice" data-kind="error" role="alert">
       <span>
-        다른 곳에서 이 방문이 바뀌어 저장하지 않았어요. 입력한 내용은 그대로 있어요. 최신 내용을 불러오면 지금 입력한 내용은 사라져요.
+        다른 곳에서 이 기록이 바뀌어 저장하지 않았어요. 입력한 내용은 그대로 있어요. 최신 내용을 불러오면 지금 입력한 내용은 사라져요.
         <button type="button" class="link-button" :disabled="busy" @click="emit('load-latest')">최신 내용 불러오기</button>
       </span>
     </div>
 
-    <div class="actions">
-      <button type="submit" class="button button-primary" :disabled="!dirty || busy">{{ saving ? '저장 중…' : '저장' }}</button>
+    <p v-if="!form.localDate" class="small muted">수정하려면 날짜가 필요해요.</p>
+    <div class="form-actions">
       <button type="button" class="button" :disabled="busy" @click="emit('cancel')">취소</button>
+      <button type="submit" class="button button-primary" :disabled="!dirty || busy || !form.localDate">{{ saving ? '저장 중…' : '수정' }}</button>
     </div>
   </form>
 </template>

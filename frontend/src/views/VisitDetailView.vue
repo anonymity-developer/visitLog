@@ -12,15 +12,17 @@ import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitEditForm from '../components/VisitEditForm.vue'
-import { formatLocalDate, formatLocalTime, useDateFilter } from '../composables/useDateFilter'
+import StarScore from '../components/ui/StarScore.vue'
+import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
+import { useToast } from '../composables/useToast'
 import type { Place, Visit } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
 const props = defineProps<{ visitId: number }>()
 
 const router = useRouter()
-const { setAll, setDay } = useDateFilter()
+const toast = useToast()
 const visit = ref<Visit | null>(null)
 const state = ref<'loading' | 'ready' | 'not-found' | 'error'>('loading')
 const loadError = ref('')
@@ -69,13 +71,6 @@ async function load() {
       state.value = 'error'
     }
   }
-}
-
-function openDay(path: '/timeline' | '/map') {
-  if (!visit.value) return
-  if (visit.value.localDate) setDay(visit.value.localDate)
-  else setAll()
-  void router.push(path)
 }
 
 function showNotFound() {
@@ -138,7 +133,7 @@ async function loadLatestIntoForm() {
   if (busy.value || !(await reloadLatest())) return
   conflict.value = false
   formKey.value += 1
-  notice.value = { kind: 'info', text: '최신 내용을 불러왔어요. 확인한 뒤 다시 수정해 주세요.' }
+  toast.show('최신 내용을 불러왔어요.')
 }
 
 async function save(fields: DraftFields) {
@@ -149,7 +144,7 @@ async function save(fields: DraftFields) {
     // visit.version only moves when the user saves or loads the latest, so a retry after a 409 conflicts again.
     visit.value = await updateVisit(visit.value.id, { version: visit.value.version, ...fields })
     busy.value = null
-    notice.value = { kind: 'success', text: '방문을 수정했어요. 타임라인과 지도에도 반영돼요.' }
+    toast.show('기록을 수정했어요.')
     await closeEdit()
   } catch (error) {
     if (isApiError(error, 'VERSION_CONFLICT')) conflict.value = true
@@ -180,39 +175,38 @@ async function remove() {
       if (await reloadLatest()) {
         notice.value = {
           kind: 'error',
-          text: '다른 곳에서 이 방문이 바뀌어 삭제하지 않았어요. 최신 내용을 불러왔으니 확인한 뒤 다시 삭제해 주세요.',
+          text: '다른 곳에서 이 기록이 바뀌어 삭제하지 않았어요. 최신 내용을 불러왔으니 확인한 뒤 다시 삭제해 주세요.',
         }
       }
     } else if (isApiError(error, 'NOT_FOUND')) showNotFound()
     else if (confirmingDelete.value) deleteError.value = errorMessage(error)
     // The browser can force the dialog closed while the request is running.
-    else notice.value = { kind: 'error', text: `방문을 삭제하지 못했어요. ${errorMessage(error)}` }
+    else notice.value = { kind: 'error', text: `기록을 삭제하지 못했어요. ${errorMessage(error)}` }
   } finally {
     busy.value = null
   }
 }
 
-useLeaveGuard(() => dirty.value, '저장하지 않은 방문 변경이 있어요. 이 화면을 떠날까요?')
+useLeaveGuard(() => dirty.value, '저장하지 않은 기록 변경이 있어요. 이 화면을 떠날까요?')
 
 onMounted(load)
 onBeforeUnmount(() => (unmounted = true))
 </script>
 
 <template>
-  <StateMessage v-if="state === 'loading'" kind="loading" title="방문을 불러오는 중이에요" />
+  <StateMessage v-if="state === 'loading'" kind="loading" title="기록을 불러오는 중이에요" />
   <StateMessage
     v-else-if="state === 'not-found'"
     kind="empty"
-    title="방문을 찾을 수 없어요"
+    title="기록을 찾을 수 없어요"
     description="삭제됐거나 다른 사용자의 기록일 수 있어요."
   >
     <RouterLink to="/timeline" class="button">타임라인으로</RouterLink>
   </StateMessage>
-  <StateMessage v-else-if="state === 'error'" kind="error" title="방문을 불러오지 못했어요" :description="loadError" @retry="load" />
+  <StateMessage v-else-if="state === 'error'" kind="error" title="기록을 불러오지 못했어요" :description="loadError" @retry="load" />
 
   <template v-else-if="visit">
     <section class="page-head">
-      <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 방문 #{{ visit.id }}</p>
       <h1 :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</h1>
       <p>{{ formatLocalDate(visit.localDate) }} · {{ formatLocalTime(visit.localTime) }}</p>
       <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" :region="visit.place?.name" full />
@@ -242,49 +236,36 @@ onBeforeUnmount(() => (unmounted = true))
     </template>
 
     <section v-else class="panel">
-      <dl class="draft-summary">
+      <div class="form-head">
+        <h2 class="panel-title">기록 내용</h2>
+        <div class="form-head-actions">
+          <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
+          <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
+        </div>
+      </div>
+      <dl v-if="visit.companion || visit.note || visit.rating || visit.place" class="draft-summary">
         <div v-if="visit.companion">
           <dt>동행인</dt>
           <dd>{{ visit.companion }}</dd>
         </div>
-        <div>
+        <div v-if="visit.note">
           <dt>소감</dt>
-          <dd class="pre-line">{{ visit.note ?? '-' }}</dd>
+          <dd class="pre-line">{{ visit.note }}</dd>
         </div>
         <div v-if="visit.rating">
           <dt>내 별점</dt>
-          <dd>★ {{ visit.rating }} / 5</dd>
+          <dd><StarScore :value="visit.rating" /></dd>
         </div>
-        <div>
-          <dt>위치</dt>
+        <div v-if="visit.place">
+          <dt>주소</dt>
           <dd>
-            <template v-if="visit.place && visit.place.latitude !== null && visit.place.longitude !== null">
-              {{ visit.place.latitude.toFixed(5) }}, {{ visit.place.longitude.toFixed(5) }}
-            </template>
-            <template v-else>좌표 없음 (지도에 표시되지 않아요)</template>
+            {{ visit.place.address ?? '주소 미정' }}
+            <small v-if="visit.place.latitude === null" class="muted visit-no-map">좌표가 없어 지도에는 표시되지 않아요</small>
           </dd>
         </div>
       </dl>
-      <a v-if="visit.place?.providerUrl" :href="visit.place.providerUrl" target="_blank" rel="noopener noreferrer">
-        카카오맵에서 장소 보기
-      </a>
+      <p v-else class="muted">아직 남긴 소감이나 별점이 없어요.</p>
       <ExternalRating v-if="visit.place" :place="visit.place" />
-      <div class="actions">
-        <RouterLink v-if="visit.localDate" :to="`/days/${visit.localDate}`" class="button">이 날 일기</RouterLink>
-        <button
-          v-if="visit.place && visit.place.latitude !== null"
-          type="button"
-          class="button"
-          @click="openDay('/map')"
-        >
-          {{ visit.localDate ? '이 날 지도' : '전체 기간 지도' }}
-        </button>
-        <button type="button" class="button" @click="openDay('/timeline')">
-          {{ visit.localDate ? '이 날 타임라인' : '전체 기간 타임라인' }}
-        </button>
-        <button ref="editButton" type="button" class="button button-primary" :disabled="busy !== null" @click="startEdit">수정</button>
-        <button type="button" class="button button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
-      </div>
     </section>
 
     <section class="panel">
@@ -295,13 +276,13 @@ onBeforeUnmount(() => (unmounted = true))
     </section>
 
     <section v-if="previousVisits.length" class="panel">
-      <h2 class="panel-title">이 장소의 다른 방문</h2>
+      <h2 class="panel-title">이 장소의 다른 기록</h2>
       <ul class="visit-list">
         <li v-for="previous in previousVisits" :key="previous.id">
           <RouterLink :to="`/visits/${previous.id}`" class="visit-card">
             <div class="visit-card-body">
               <strong>{{ formatLocalDate(previous.localDate) }}</strong>
-              <span v-if="previous.rating" class="muted small">내 별점 ★ {{ previous.rating }} / 5</span>
+              <StarScore v-if="previous.rating" :value="previous.rating" class="muted small" />
               <span v-if="previous.note" class="pre-line">{{ previous.note }}</span>
             </div>
           </RouterLink>

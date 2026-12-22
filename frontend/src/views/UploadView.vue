@@ -9,6 +9,7 @@ import { ANALYSIS_POLL_MS, analysisStatusLabel, isAnalysisActive } from '../comp
 import { newIdempotencyKey } from '../composables/idempotency'
 import { useCurrentUser } from '../composables/useCurrentUser'
 import { useRecentBatches } from '../composables/useRecentBatches'
+import { useToast } from '../composables/useToast'
 import type { RejectedFile, UploadBatch } from '../types/api'
 import type { Notice, UploadOutcome } from '../types/ui'
 
@@ -121,7 +122,7 @@ async function upload() {
     clearSelection()
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      notice.value = { kind: 'info', text: '업로드를 취소했어요.' }
+      useToast().show('업로드를 취소했어요.')
     } else if (isApiError(error, 'VALIDATION') && error.details.some(isRejectedFile)) {
       // No valid file at all: the server lists every rejection in details and creates no batch.
       outcome.value = { batchId: null, replayed: false, accepted: [], rejected: error.details.filter(isRejectedFile) }
@@ -167,7 +168,7 @@ function recentStatus(batchId: number, acceptedCount: number, rejectedCount: num
   if (info === 'missing') return '찾을 수 없는 업로드예요.'
   if (info === 'error') return '상태를 불러오지 못했어요.'
   if (!info) return `접수 ${acceptedCount}장 · 거부 ${rejectedCount}개`
-  if (info.photoCount === 0) return '방문을 삭제해서 남은 사진이 없어요.'
+  if (info.photoCount === 0) return '기록을 삭제해서 남은 사진이 없어요.'
   if (isAnalysisActive(info.status)) {
     return `${analysisStatusLabel[info.status]} · ${info.processedPhotoCount} / ${info.photoCount}장 처리`
   }
@@ -203,8 +204,8 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page-head">
-    <h1>사진 올리기</h1>
-    <p>여행이나 외출에서 찍은 사진을 한 번에 올리면 촬영 시각과 위치로 방문 초안을 나누고 날짜를 제안해 드려요. 묶음과 날짜를 확인하고 장소를 정해 확정하세요.</p>
+    <h1 class="sr-only">기록 남기기</h1>
+    <p>사진을 한 번에 올리면 촬영 시각과 위치로 기록 초안을 나눠 드려요.</p>
   </section>
 
   <section class="panel" aria-labelledby="upload-title">
@@ -270,7 +271,7 @@ onBeforeUnmount(() => {
     <h2 id="result-title" class="panel-title">업로드 결과</h2>
     <p v-if="outcome.replayed" class="muted">이미 접수된 업로드예요. 현재 배치 상태를 보여 드려요.</p>
     <p v-if="outcome.replayed && outcome.accepted.length === 0" class="muted">
-      방문을 삭제해서 남은 사진이 없어요. 사진을 다시 고르면 새로 올릴 수 있어요.
+      기록을 삭제해서 남은 사진이 없어요. 사진을 다시 고르면 새로 올릴 수 있어요.
     </p>
     <p>
       접수 <strong>{{ outcome.accepted.length }}장</strong>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { BookOpen, ChevronRight, MapPin, PenLine, Search, Users } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { getJournal, moodFor, type Journal } from '../api/journals'
 import { listVisitPage, type VisitOrder } from '../api/visits'
 import DateFilterBar from '../components/DateFilterBar.vue'
@@ -17,24 +17,18 @@ import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
 
 const router = useRouter()
-const route = useRoute()
 const filter = useDateFilter()
 const order = ref<VisitOrder>('newest')
-const unknownOnly = computed(() => route.query.unknown === '1')
-const invalidRange = computed(() => !unknownOnly.value && !filter.isValid.value)
-
-watch(unknownOnly, (active) => {
-  if (active) filter.setAll()
-}, { immediate: true })
+const invalidRange = computed(() => !filter.isValid.value)
 
 const { items: visits, initialLoading, loadingMore, error, hasMore, sentinel, reset, loadMore } = useCursorFeed<Visit>({
   key: (visit) => visit.id,
   load: (cursor, signal) => {
     if (invalidRange.value) return Promise.resolve({ items: [], nextCursor: null })
     return listVisitPage({
-      ...(unknownOnly.value ? {} : filter.query.value),
+      ...filter.query.value,
       order: order.value,
-      dates: unknownOnly.value ? 'unknown' : 'all',
+      dates: 'all',
       limit: 20,
       cursor,
     }, signal)
@@ -52,15 +46,10 @@ const groups = computed(() => {
   return Array.from(byDate, ([date, items]) => ({ date, items }))
 })
 
-watch([order, unknownOnly, filter.from, filter.to], () => void reset(), { immediate: true })
-watch([unknownOnly, () => route.hash, initialLoading], ([unknown, hash, loading]) => {
-  if (unknown && hash === '#unknown-visits' && !loading) {
-    document.getElementById('unknown-visits')?.scrollIntoView({ block: 'start' })
-  }
-}, { flush: 'post' })
+watch([order, filter.from, filter.to], () => void reset(), { immediate: true })
 
 // A single chosen day also shows that day's journal, or a way to write one.
-const singleDay = computed(() => !unknownOnly.value && filter.isSingleDay.value ? filter.from.value : null)
+const singleDay = computed(() => filter.isSingleDay.value ? filter.from.value : null)
 const dayJournal = ref<{ date: string; journal: Journal | null } | null>(null)
 watch(singleDay, async (date, _, onCleanup) => {
   dayJournal.value = null
@@ -94,36 +83,28 @@ function showDayOnMap(date: string) {
 <template>
   <!-- The tab bar names the screen, so the title is for screen readers only. -->
   <h1 class="sr-only">타임라인</h1>
-  <DateFilterBar v-if="!unknownOnly" link-to="/map" class="list-filter" />
+  <DateFilterBar link-to="/map" class="list-filter" />
   <div class="list-toolbar">
-    <ListOrderToggle v-model="order" aria-label="방문 정렬" />
+    <ListOrderToggle v-model="order" aria-label="기록 정렬" />
     <RouterLink to="/upload" class="button button-small button-primary">기록 남기기</RouterLink>
-  </div>
-  <div v-if="unknownOnly" id="unknown-visits" class="unknown-banner">
-    <span>
-      <strong>날짜 미상 방문만 보는 중</strong>
-      <small>방문을 열어 날짜를 넣으면 캘린더와 지도에도 보여요</small>
-    </span>
-    <RouterLink to="/timeline" class="button button-small button-tonal">전체 보기</RouterLink>
   </div>
 
   <StateMessage v-if="invalidRange" kind="empty" title="날짜 범위를 확인해 주세요" />
-  <StateMessage v-else-if="initialLoading" kind="loading" title="방문을 불러오는 중이에요" />
-  <StateMessage v-else-if="error && !visits.length" kind="error" title="방문을 불러오지 못했어요" :description="error" @retry="reset" />
+  <StateMessage v-else-if="initialLoading" kind="loading" title="기록을 불러오는 중이에요" />
+  <StateMessage v-else-if="error && !visits.length" kind="error" title="기록을 불러오지 못했어요" :description="error" @retry="reset" />
   <StateMessage
     v-else-if="groups.length === 0"
     kind="empty"
-    :title="unknownOnly ? '날짜 미상 방문이 없어요' : filter.from.value || filter.to.value ? '이 기간에 기록이 없어요' : '아직 기록이 없어요'"
-    description="사진을 올려 방문을 확정해 보세요."
+    :title="filter.from.value || filter.to.value ? '이 기간에 기록이 없어요' : '아직 기록이 없어요'"
+    description="사진을 올려 기록을 남겨 보세요."
   >
-    <RouterLink to="/upload" class="button button-primary">사진 올리기</RouterLink>
+    <RouterLink to="/upload" class="button button-primary">기록 남기기</RouterLink>
   </StateMessage>
 
   <ol v-else class="days">
     <li
       v-for="group in groups"
       :key="group.date ?? 'undated'"
-      :id="!unknownOnly && group.date === null ? 'unknown-visits' : undefined"
       class="day"
     >
       <header class="day-header">
@@ -136,7 +117,7 @@ function showDayOnMap(date: string) {
           <Search :size="14" aria-hidden="true" /> 자세히 보기
         </button>
       </header>
-      <p v-if="group.date === null" class="hint">날짜를 모르는 방문이에요. 방문을 열어 날짜를 넣을 수 있어요.</p>
+      <p v-if="group.date === null" class="hint">날짜를 모르는 기록이에요. 기록을 열어 날짜를 넣을 수 있어요.</p>
 
       <ul class="cell-list">
         <li v-for="visit in group.items" :key="visit.id">
@@ -170,7 +151,7 @@ function showDayOnMap(date: string) {
   </div>
 
   <section v-if="dayJournal" class="day-journal" aria-labelledby="day-journal-title">
-    <h2 id="day-journal-title" class="day-journal-head">이 날 일기</h2>
+    <h2 id="day-journal-title" class="day-journal-head">이날 일기</h2>
     <RouterLink v-if="dayJournal.journal" :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="day-journal-card press">
       <span class="day-journal-mood" aria-hidden="true">{{ dayMood?.icon ?? '📔' }}</span>
       <span class="cell-main">
@@ -182,7 +163,7 @@ function showDayOnMap(date: string) {
     <div v-else class="day-journal-card is-empty">
       <span class="day-journal-mood" aria-hidden="true">✏️</span>
       <span class="cell-main">
-        <span class="cell-title">아직 이 날 일기가 없어요</span>
+        <span class="cell-title">아직 이날 일기가 없어요</span>
         <span class="cell-sub">기분과 한 줄을 남겨 보세요</span>
       </span>
       <RouterLink :to="{ name: 'day', params: { localDate: dayJournal.date } }" class="button button-small button-primary">
@@ -193,9 +174,6 @@ function showDayOnMap(date: string) {
 </template>
 
 <style scoped>
-.unknown-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border-radius: var(--r-card); background: var(--card); }
-.unknown-banner strong { display: block; font-size: 15px; }
-.unknown-banner small { color: var(--text-3); font-size: 13px; }
 
 .days { margin: 0; padding: 0; list-style: none; }
 .day { margin-top: 4px; }

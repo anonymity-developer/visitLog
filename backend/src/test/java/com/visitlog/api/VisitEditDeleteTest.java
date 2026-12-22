@@ -52,10 +52,13 @@ class VisitEditDeleteTest extends ApiTestSupport {
         assertThat(draft.get("companion").asText()).isEqualTo("친구");
         assertThat(draft.get("visitId").asLong()).isEqualTo(id);
 
-        // null clears every field.
-        JsonNode cleared = json(patchJson(USER_A, "/api/v1/visits/" + id, draftEdit(1, null, null, null, null, null))
+        // The date is required; null clears every other field.
+        patchJson(USER_A, "/api/v1/visits/" + id, draftEdit(1, null, null, null, null, null))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION"));
+        JsonNode cleared = json(patchJson(USER_A, "/api/v1/visits/" + id, draftEdit(1, "2026-05-03", null, null, null, null))
                 .andExpect(status().isOk()));
-        for (String field : List.of("localDate", "localTime", "place", "companion", "note")) {
+        assertThat(cleared.get("localDate").asText()).isEqualTo("2026-05-03");
+        for (String field : List.of("localTime", "place", "companion", "note")) {
             assertThat(cleared.get(field).isNull()).as(field).isTrue();
         }
     }
@@ -83,13 +86,14 @@ class VisitEditDeleteTest extends ApiTestSupport {
         String path = "/api/v1/visits/" + id;
         patchJson(USER_A, path, Map.of("localDate", "2026-05-02")).andExpect(status().isBadRequest());
         patchJson(USER_A, path, draftEdit(0, "2026-02-30", null, null, null, null)).andExpect(status().isBadRequest());
-        patchJson(USER_A, path, draftEdit(0, null, "25:00", null, null, null)).andExpect(status().isBadRequest());
-        patchJson(USER_A, path, draftEdit(0, null, null, null, "가".repeat(101), null))
+        patchJson(USER_A, path, draftEdit(0, null, null, null, null, null)).andExpect(status().isBadRequest());
+        patchJson(USER_A, path, draftEdit(0, "2026-05-02", "25:00", null, null, null)).andExpect(status().isBadRequest());
+        patchJson(USER_A, path, draftEdit(0, "2026-05-02", null, null, "가".repeat(101), null))
                 .andExpect(status().isBadRequest());
         mvc.perform(as(USER_A, delete(path))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
-        patchJson(USER_A, path, draftEdit(0, null, null, 999_999L, null, null)).andExpect(status().isNotFound());
-        patchJson(USER_A, "/api/v1/visits/999999", draftEdit(0, null, null, null, null, null))
+        patchJson(USER_A, path, draftEdit(0, "2026-05-02", null, 999_999L, null, null)).andExpect(status().isNotFound());
+        patchJson(USER_A, "/api/v1/visits/999999", draftEdit(0, "2026-05-02", null, null, null, null))
                 .andExpect(status().isNotFound());
         deleteVisit(USER_A, 999_999, 0).andExpect(status().isNotFound());
         assertThat(json(getAs(USER_A, path)).get("version").asInt()).isZero();

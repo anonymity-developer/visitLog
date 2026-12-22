@@ -143,7 +143,7 @@ class MySqlConcurrencyIT extends ApiTestSupport {
 
         List<MvcResult> results = runTogether(List.of(
                 () -> patchJson(USER_A, "/api/v1/visits/" + visitId,
-                        draftEdit(0, null, null, null, null, "edited")).andReturn(),
+                        draftEdit(0, "2026-03-10", null, null, null, "edited")).andReturn(),
                 () -> deleteVisit(USER_A, visitId, 0).andReturn()));
 
         List<Integer> statuses = statuses(results);
