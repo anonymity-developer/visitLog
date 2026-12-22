@@ -90,6 +90,31 @@ PR과 `main` 푸시마다 GitHub Actions가 백엔드 `verify`와 프런트 `bui
 
 스모크 검사는 MySQL 준비 상태, 백엔드 Actuator, Vue 화면 응답, Vue 개발 서버를 통한 API 프록시를 확인합니다.
 
+## 서버 배포 (EC2 한 대)
+
+2GB 메모리 서버(예: EC2 t3.small + 스왑 2GB) 한 대에서 MySQL, API(분석 워커 포함), nginx를 띄운다. 구성은 [compose.ec2.yaml](compose.ec2.yaml)이다. 프런트는 빌드해서 nginx로 서빙하고 `/api`만 백엔드로 넘긴다. MySQL과 백엔드 포트는 외부에 열지 않는다.
+
+처음 한 번은 서버에서 직접 준비한다.
+
+```bash
+sudo apt-get install -y docker.io docker-compose-v2 git && sudo usermod -aG docker ubuntu
+git clone https://github.com/anonymity-developer/visitLog.git && cd visitLog
+cp .env.example .env   # MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD를 새 값으로 바꾸고 필요한 키를 넣는다
+docker compose -f compose.ec2.yaml up -d --build --wait
+```
+
+이후 배포는 [Deploy 워크플로](.github/workflows/deploy.yml)가 한다. `main`에서 CI가 성공하면 백엔드·웹 이미지를 커밋 태그로 빌드해 `ghcr.io/anonymity-developer/visitlog-*`에 올리고, 서버에 SSH로 들어가 이미지를 받아 교체한 뒤 `/actuator/health`를 확인한다. Actions 탭에서 수동 실행(`workflow_dispatch`)도 된다.
+
+| 저장소 설정 | 값 |
+| --- | --- |
+| Environment | `production` |
+| Secret `EC2_HOST` | 서버 공인 IP 또는 도메인(탄력적 IP 권장) |
+| Secret `EC2_SSH_KEY` | 배포 전용 SSH 개인 키(서버 `~/.ssh/authorized_keys`에 공개 키 등록) |
+| Secret `EC2_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <서버>` 결과 |
+| Secret `VISITLOG_KAKAO_MAP_JS_KEY` | 카카오 JavaScript 키(웹 이미지 빌드에 들어감, 카카오 콘솔에 서버 도메인 등록 필요) |
+
+서버 쪽 비밀값(DB 비밀번호, 카카오 REST 키, 선택 연동 키)은 서버의 `.env`에만 둔다. 보안 그룹은 80(필요하면 443)과 Actions가 접속할 22를 연다. 데모 사용자 헤더(`X-User-Id`) 방식이므로 공개 서버에는 합성 샘플만 올린다.
+
 ## 개발 문서
 
 | 문서 | 내용 |
