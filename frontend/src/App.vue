@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useWindowScroll } from '@vueuse/core'
-import { CalendarDays, ChevronLeft, House, Map as MapIcon, Plus, UserRound } from 'lucide-vue-next'
+import { BookHeart, CalendarDays, ChevronLeft, House, Map as MapIcon, Plus, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import HealthBadge from './components/HealthBadge.vue'
@@ -12,7 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const { y } = useWindowScroll()
 
-const TAB_ROUTES = ['home', 'timeline', 'map', 'upload']
+const TAB_ROUTES = ['home', 'timeline', 'journals', 'map', 'upload']
 const isTab = computed(() => TAB_ROUTES.includes(String(route.name)))
 const isMap = computed(() => route.name === 'map')
 const userLabel = computed(() => users.find((user) => user.id === userId.value)?.label ?? '')
@@ -24,7 +24,7 @@ function onUserChange(event: Event) {
 function goBack() {
   // history.state.back is set by vue-router when there is an in-app page to return to.
   if (window.history.state?.back) router.back()
-  else void router.push(route.name === 'visit' || route.name === 'day' ? '/timeline' : '/')
+  else void router.push(route.name === 'day' ? '/journal' : route.name === 'visit' ? '/timeline' : '/')
 }
 </script>
 
@@ -64,6 +64,9 @@ function goBack() {
       </RouterLink>
       <RouterLink to="/timeline" class="tab" active-class="is-active">
         <CalendarDays :size="24" aria-hidden="true" />타임라인
+      </RouterLink>
+      <RouterLink to="/journal" class="tab" active-class="is-active" :class="{ 'is-active': route.name === 'day' }">
+        <BookHeart :size="24" aria-hidden="true" />일기
       </RouterLink>
       <RouterLink to="/map" class="tab" active-class="is-active">
         <MapIcon :size="24" aria-hidden="true" />지도

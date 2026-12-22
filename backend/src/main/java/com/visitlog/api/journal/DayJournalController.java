@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.visitlog.api.common.CurrentUser;
+import com.visitlog.api.common.PageQuery;
 import com.visitlog.api.journal.DayJournalService.Journal;
 import com.visitlog.api.journal.DayJournalService.PutJournal;
 
@@ -32,6 +33,15 @@ class DayJournalController {
     List<Journal> list(CurrentUser user, @RequestParam(required = false) String from,
                        @RequestParam(required = false) String to) {
         return journals.list(user.id(), from, to);
+    }
+
+    @GetMapping("/page")
+    PageQuery.Page<Journal> page(CurrentUser user, @RequestParam(name = "order", required = false) String order,
+                                 @RequestParam(name = "limit", required = false) String limit,
+                                 @RequestParam(name = "cursor", required = false) String cursor,
+                                 @RequestParam(name = "from", required = false) String from,
+                                 @RequestParam(name = "to", required = false) String to) {
+        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to);
     }
 
     @GetMapping("/{date}")

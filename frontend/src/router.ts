@@ -1,5 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+function todayInKorea() {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -13,6 +22,8 @@ export const router = createRouter({
       meta: { title: '방문 초안' },
     },
     { path: '/timeline', name: 'timeline', component: () => import('./views/TimelineView.vue'), meta: { title: '타임라인' } },
+    { path: '/journal', name: 'journals', component: () => import('./views/JournalListView.vue'), meta: { title: '일기' } },
+    { path: '/journal/write', redirect: () => ({ name: 'day', params: { localDate: todayInKorea() } }) },
     {
       path: '/days/:localDate(\\d{4}-\\d{2}-\\d{2})',
       name: 'day',
