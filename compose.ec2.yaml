@@ -1,0 +1,90 @@
+# Single small server (e.g. EC2 t3.small, 2GB RAM + 2GB swap).
+# Differences from compose.yaml: the analysis worker runs inside the API process, memory is capped,
+# the frontend is a static nginx build on port 80, and MySQL/backend are not published to the host.
+#
+#   cp .env.example .env   # then fill in passwords and keys on the server
+#   docker compose -f compose.ec2.yaml up -d --build --wait     # manual build on the server
+# The Deploy workflow instead pulls images tagged with the commit (VISITLOG_IMAGE_TAG) and runs
+#   docker compose -f compose.ec2.yaml up -d --no-build --wait
+name: visitlog
+
+services:
+  mysql:
+    image: mysql:8.4
+    command:
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+      - --max-connections=40
+      - --skip-name-resolve
+    environment:
+      MYSQL_DATABASE: visitlog
+      MYSQL_USER: visitlog
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      TZ: UTC
+    volumes:
+      - mysql-data:/var/lib/mysql
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" --silent --execute="SELECT 1"'
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  backend:
+    # CD pulls the image built in GitHub Actions; `--build` still builds locally from source.
+    image: ghcr.io/anonymity-developer/visitlog-backend:${VISITLOG_IMAGE_TAG:-latest}
+    build: ./backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/visitlog
+      SPRING_DATASOURCE_USERNAME: visitlog
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx448m -XX:MaxMetaspaceSize=160m -Xss512k -XX:+UseSerialGC
+      VISITLOG_STORAGE_DIR: /data/photos
+      VISITLOG_ANALYSIS_WORKER_ENABLED: "true"
+      VISITLOG_STORAGE_CLEANUP_ENABLED: "true"
+      VISITLOG_GROUPING_MAX_GAP: ${VISITLOG_GROUPING_MAX_GAP:-PT45M}
+      VISITLOG_GROUPING_MAX_RADIUS_METERS: ${VISITLOG_GROUPING_MAX_RADIUS_METERS:-120}
+      VISITLOG_PLACE_KAKAO_API_KEY: ${VISITLOG_PLACE_KAKAO_API_KEY:-}
+      VISITLOG_WEATHER_ENABLED: ${VISITLOG_WEATHER_ENABLED:-false}
+      VISITLOG_IMAGE_ENABLED: ${VISITLOG_IMAGE_ENABLED:-false}
+      VISITLOG_IMAGE_OPENAI_API_KEY: ${VISITLOG_IMAGE_OPENAI_API_KEY:-}
+      VISITLOG_IMAGE_MODEL: ${VISITLOG_IMAGE_MODEL:-gpt-4.1-mini}
+      VISITLOG_RATINGS_ENABLED: ${VISITLOG_RATINGS_ENABLED:-false}
+      VISITLOG_RATINGS_GOOGLE_API_KEY: ${VISITLOG_RATINGS_GOOGLE_API_KEY:-}
+    volumes:
+      - photo-data:/data/photos
+    mem_limit: 768m
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+
+  web:
+    image: ghcr.io/anonymity-developer/visitlog-web:${VISITLOG_IMAGE_TAG:-latest}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VISITLOG_KAKAO_MAP_JS_KEY: ${VISITLOG_KAKAO_MAP_JS_KEY:-}
+    ports:
+      - "80:80"
+    mem_limit: 64m
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
+  photo-data:
