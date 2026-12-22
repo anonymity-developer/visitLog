@@ -55,6 +55,8 @@ npm ci
 npm run dev
 ```
 
+카카오맵을 쓰려면 프런트 터미널에 `VISITLOG_KAKAO_MAP_JS_KEY`를 지정하거나 `frontend/.env.local`에 적습니다. 키는 브라우저 번들에 포함되므로 도메인 제한이 걸린 JavaScript 키만 사용합니다.
+
 PowerShell에서는 백엔드 디렉터리에서 `$env:SPRING_DATASOURCE_PASSWORD = 'visitlog_local_dev'` 및 `$env:VISITLOG_ANALYSIS_WORKER_ENABLED = 'true'` 설정 후 `.\mvnw.cmd spring-boot:run`을 사용합니다. 호스트의 DB 포트를 변경했다면 `SPRING_DATASOURCE_URL`에도 같은 포트를 지정합니다.
 
 DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본으로 켜집니다. 호스트에서 켜려면 `VISITLOG_STORAGE_CLEANUP_ENABLED=true`를 지정하되, 저장소 폴더를 다른 DB와 함께 쓰지 않을 때만 사용합니다.
@@ -67,7 +69,8 @@ DB에 없는 사진 파일을 지우는 정리 작업은 Compose에서만 기본
 
 | 기능 | `.env` 설정과 동작 |
 | --- | --- |
-| 카카오 장소·주소 검색 | `VISITLOG_PLACE_KAKAO_API_KEY`에 카카오 개발자 앱의 REST API 키를 입력합니다. 장소 후보는 선택 화면에서 확인하며, 내 장소명과 핀을 입력해 저장합니다. 앱 지도는 Leaflet입니다. |
+| 카카오 장소·주소 검색 | `VISITLOG_PLACE_KAKAO_API_KEY`에 카카오 개발자 앱의 REST API 키를 입력합니다. 장소 후보는 선택 화면에서 확인하며, 내 장소명과 핀을 입력해 저장합니다. 지도 화면의 위치 검색도 이 키를 씁니다. |
+| 카카오맵 표시 | `VISITLOG_KAKAO_MAP_JS_KEY`에 같은 카카오 앱의 JavaScript 키를 입력합니다. [카카오 개발자 콘솔](https://developers.kakao.com)에서 제품 설정 > 카카오맵의 사용 설정을 켜고, 앱 > 플랫폼 키 > JavaScript 키의 JavaScript SDK 도메인에 `http://localhost:5173`(호스트 실행 시 `http://127.0.0.1:5173`도)을 등록합니다. 키가 없거나 SDK를 불러오지 못하면 Leaflet + OpenStreetMap으로 표시합니다. 어느 쪽이든 보고 있는 지역의 지도 요청이 해당 제공처로 전송됩니다. |
 | 방문 날씨 | `VISITLOG_WEATHER_ENABLED=true`. 현재 구현의 Open-Meteo 기본 엔드포인트에 별도 키는 사용하지 않습니다. 저장된 날짜와 좌표가 있는 방문을 워커가 순차 조회합니다. 장소 좌표는 소수점 둘째 자리로 반올림합니다. 서비스 공개 전에 사용 조건을 확인합니다. |
 | 이미지 단서 | `VISITLOG_IMAGE_ENABLED=true`, `VISITLOG_IMAGE_OPENAI_API_KEY`에 OpenAI API 키를 입력합니다. 기본 모델은 `VISITLOG_IMAGE_MODEL=gpt-4.1-mini`입니다. 업로드에서 사용자가 선택한 배치에만 EXIF가 제거된 대표 썸네일을 최대 4장 전송합니다. |
 | 외부 장소 평점 | `VISITLOG_RATINGS_ENABLED=true`, `VISITLOG_RATINGS_GOOGLE_API_KEY`에 Google Cloud의 Places API (New) 키를 입력합니다. 결제가 설정된 프로젝트와 API 활성화가 필요합니다. 사용자가 상세에서 조회한 경우에 표시하며, 배포 전에 표시 정책과 이용약관·개인정보 안내를 확인합니다. |

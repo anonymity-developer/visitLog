@@ -72,6 +72,22 @@ class JournalAndRatingTest extends ApiTestSupport {
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(json(result).get("rating").isNull()).isTrue());
     }
 
+    @Test
+    void mapPinsCarryEachVisitRatingForTheOwnerOnly() throws Exception {
+        long place = createPlace(USER_A, "별점 지도 공원", 37.51, 127.01).get("id").asLong();
+        long rated = confirmedVisit(USER_A, "map-rating-a", 1, DAY, "10:00", place).get("id").asLong();
+        confirmedVisit(USER_A, "map-rating-b", 1, DAY, "11:00", place);
+        var rate = draftEdit(0, DAY, "10:00", place, null, null);
+        rate.put("rating", 5);
+        patchJson(USER_A, "/api/v1/visits/" + rated, rate).andExpect(status().isOk());
+
+        getAs(USER_A, "/api/v1/visits/map?from=" + DAY + "&to=" + DAY)
+                .andExpect(jsonPath("$[0].visits[0].rating").value(5))
+                .andExpect(jsonPath("$[0].visits[1].rating").doesNotExist())
+                .andExpect(jsonPath("$[0].place.providerUrl").doesNotExist());
+        getAs(USER_B, "/api/v1/visits/map").andExpect(jsonPath("$.length()").value(0));
+    }
+
     private ResultActions putJournal(long user, Object body) throws Exception {
         return mvc.perform(as(user, put(JOURNAL)).contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)));

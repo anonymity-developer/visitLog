@@ -1445,9 +1445,83 @@ textarea:disabled {
   background: var(--soft);
 }
 
-.map-pin {
+.map-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+.map-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.pin-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.75rem;
+}
+
+.pin-list-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pin-list-item[aria-pressed='true'] {
+  background: var(--soft);
+  font-weight: 700;
+}
+
+.search-address {
+  display: block;
+  font-weight: 400;
+}
+
+.search-link {
+  display: inline-block;
+  margin: 0.125rem 0 0 0.625rem;
+}
+
+.map-pin-icon {
   background: none;
   border: 0;
+}
+
+.map-pin {
+  display: block;
+  width: 36px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.map-pin:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+/* Kakao overlays for LocationPicker; Leaflet draws the same marks as circle markers. */
+.map-dot {
+  width: 18px;
+  height: 18px;
+  border: 3px solid #1f5a3a;
+  border-radius: 50%;
+  background: #3f8d5dd9;
+  pointer-events: none;
+}
+
+.map-ring {
+  width: 22px;
+  height: 22px;
+  border: 2px dashed #634098;
+  border-radius: 50%;
+  pointer-events: none;
 }
 
 .map-pin-body {

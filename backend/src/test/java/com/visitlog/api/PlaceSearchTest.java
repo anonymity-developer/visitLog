@@ -111,6 +111,27 @@ class PlaceSearchTest extends ApiTestSupport {
     }
 
     @Test
+    void relinkingFillsMissingCoordinatesButNeverOverwritesSavedOnes() throws Exception {
+        jdbc.sql("DELETE FROM place WHERE provider_place_id = '12345'").update();
+        var withoutPin = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345", "name", "내 장소");
+        var first = json(postJson(USER_A, "/api/v1/places/import", withoutPin).andExpect(status().isOk()));
+        assertThat(first.path("latitude").isNull()).isTrue();
+
+        var withPin = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345",
+                "name", "다른 이름", "latitude", 38.0, "longitude", 128.0);
+        var filled = json(postJson(USER_A, "/api/v1/places/import", withPin).andExpect(status().isOk()));
+        assertThat(filled.path("id")).isEqualTo(first.path("id"));
+        assertThat(filled.path("name").asText()).isEqualTo("내 장소");
+        assertThat(filled.path("latitude").asDouble()).isEqualTo(38);
+        assertThat(filled.path("longitude").asDouble()).isEqualTo(128);
+
+        var moved = Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "12345",
+                "name", "내 장소", "latitude", 37.0, "longitude", 127.0);
+        var kept = json(postJson(USER_A, "/api/v1/places/import", moved).andExpect(status().isOk()));
+        assertThat(kept.path("latitude").asDouble()).isEqualTo(38);
+    }
+
+    @Test
     void reportsProviderFailureWhileManualCreationStillWorks() throws Exception {
         try {
             UPSTREAM_STATUS.set(429);

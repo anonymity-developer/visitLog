@@ -80,7 +80,6 @@ async function find(wide = false, suggestion?: string) {
   controller = request
   searching.value = true
   searchError.value = ''
-  results.value = null
   const parameters: PlaceSearch = { mode: mode.value, draftId: props.draftId, wide }
   if (mode.value === 'nearby') parameters.category = category.value
   else parameters.q = q
@@ -100,7 +99,17 @@ async function find(wide = false, suggestion?: string) {
 function selectCandidate(candidate: PlaceCandidate) {
   openForm()
   selected.value = candidate
+  // Kakao's name and coordinates may only be shown, not stored, so they never prefill the form.
+  // The draft's own photo GPS is the user's data: use it as the starting pin when there is one.
+  if (center.value) onLocation(center.value.latitude, center.value.longitude)
   searchOpen.value = false
+}
+
+/** Enter while a Korean syllable is still being composed only commits the syllable; it must not submit. */
+function onEnter(event: KeyboardEvent, action: () => unknown) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void action()
 }
 
 function findHintCategory(value: PlaceCategory) {
@@ -196,8 +205,8 @@ const options = computed(() =>
       </label>
       <label v-else class="field">
         <span>{{ mode === 'address' ? '도로명·지번 주소' : '가게 이름과 지역' }}</span>
-        <input v-model="query" :disabled="searching" maxlength="100"
-          :placeholder="mode === 'address' ? '예: 부산 해운대구 달맞이길' : '예: 해운대 카페'" @keydown.enter.prevent="find()" />
+        <input v-model="query" maxlength="100"
+          :placeholder="mode === 'address' ? '예: 부산 해운대구 달맞이길' : '예: 해운대 카페'" @keydown.enter="onEnter($event, find)" />
       </label>
       <div class="actions">
         <button type="button" class="button button-primary button-small"
@@ -233,7 +242,7 @@ const options = computed(() =>
       </p>
       <label class="field">
         <span>내 기록에 쓸 장소 이름</span>
-        <input v-model="name" type="text" maxlength="100" placeholder="예: 바닷가 국숫집" @keydown.enter.prevent="submit" />
+        <input v-model="name" type="text" maxlength="100" placeholder="예: 바닷가 국숫집" @keydown.enter="onEnter($event, submit)" />
       </label>
       <button v-if="selected && center" type="button" class="button button-small"
         @click="onLocation(center.latitude, center.longitude)">사진 촬영 위치로 기록</button>

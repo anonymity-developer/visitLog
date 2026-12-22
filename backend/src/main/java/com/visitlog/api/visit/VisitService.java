@@ -248,8 +248,9 @@ public class VisitService {
     public List<MapPinDto> map(CurrentUser user, String fromRaw, String toRaw) {
         Range range = range(fromRaw, toRaw);
         StringBuilder sql = new StringBuilder("""
-                SELECT v.id, v.local_date, v.local_time,
-                       p.id AS p_id, p.name AS p_name, p.latitude AS p_latitude, p.longitude AS p_longitude
+                SELECT v.id, v.local_date, v.local_time, v.rating,
+                       p.id AS p_id, p.name AS p_name, p.latitude AS p_latitude, p.longitude AS p_longitude,
+                       p.provider AS p_provider, p.provider_place_id AS p_provider_place_id
                 FROM visit v JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
                 WHERE v.user_id = :u AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                 """);
@@ -258,11 +259,12 @@ public class VisitService {
         appendRange(sql, params, range, "v.");
         sql.append(" ORDER BY (v.local_date IS NULL), v.local_date, (v.local_time IS NULL), v.local_time, v.id");
 
-        record PinRow(long visitId, LocalDate localDate, LocalTime localTime, PlaceDto place) {
+        record PinRow(long visitId, LocalDate localDate, LocalTime localTime, Integer rating, PlaceDto place) {
         }
         List<PinRow> rows = jdbc.sql(sql.toString()).params(params)
                 .query((rs, n) -> new PinRow(rs.getLong("id"), rs.getObject("local_date", LocalDate.class),
-                        rs.getObject("local_time", LocalTime.class), PlaceDto.map(rs, "p_")))
+                        rs.getObject("local_time", LocalTime.class), rs.getObject("rating", Integer.class),
+                        PlaceDto.mapLinked(rs, "p_")))
                 .list();
 
         Map<Long, List<PhotoDto>> photosByVisit =
@@ -275,7 +277,7 @@ public class VisitService {
             String cover = visitPhotos.isEmpty() ? null : visitPhotos.get(0).thumbnailUrl();
             visitsByPlace.computeIfAbsent(row.place().id(), k -> new ArrayList<>())
                     .add(new MapPinDto.MapPinVisitDto(row.visitId(), Inputs.formatDate(row.localDate()),
-                            Inputs.formatTime(row.localTime()), cover));
+                            Inputs.formatTime(row.localTime()), cover, row.rating()));
         }
         return placeById.values().stream()
                 .sorted(Comparator.comparing(PlaceDto::name).thenComparingLong(PlaceDto::id))
