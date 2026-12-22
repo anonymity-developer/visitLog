@@ -22,7 +22,8 @@ import com.visitlog.api.common.PageQuery;
 public class DayJournalService {
 
     private static final String SELECT = "SELECT local_date, version, title, body, mood FROM day_journal WHERE user_id = :user";
-    private static final Set<String> MOODS = Set.of("JOYFUL", "CALM", "EXCITED", "NEUTRAL", "DISAPPOINTED", "TIRED");
+    private static final Set<String> MOODS = Set.of("LOVED", "JOYFUL", "EXCITED", "CALM", "NEUTRAL", "DISAPPOINTED",
+            "SAD", "TIRED");
 
     private final JdbcClient jdbc;
 
@@ -112,13 +113,13 @@ public class DayJournalService {
     @Transactional
     public Journal save(long userId, LocalDate day, PutJournal request) {
         String title = Inputs.optionalText(request.title(), 100, "제목");
-        String body = Inputs.optionalText(request.body(), 4000, "일기");
+        String body = Inputs.optionalText(request.body(), 4000, "내용");
         String mood = request.mood();
-        if (mood != null && !MOODS.contains(mood)) {
-            throw ApiException.validation("감정을 목록에서 선택해 주세요.");
+        if (mood == null || !MOODS.contains(mood)) {
+            throw ApiException.validation("오늘의 감정을 목록에서 골라 주세요.");
         }
-        if (title == null && body == null && mood == null) {
-            throw ApiException.validation("제목, 본문 또는 감정을 입력해 주세요.");
+        if (title == null) {
+            throw ApiException.validation("제목을 입력해 주세요.");
         }
 
         Integer version = request.version();

@@ -1,12 +1,15 @@
 import { apiRequest, isApiError } from './client'
 
+/** Eight face moods, positive to negative. `tint` colours the day on the calendar. */
 export const MOODS = [
-  { value: 'JOYFUL', icon: '☺️', label: '즐거움' },
-  { value: 'CALM', icon: '🌿', label: '편안함' },
-  { value: 'EXCITED', icon: '✨', label: '설렘' },
-  { value: 'NEUTRAL', icon: '😐', label: '보통' },
-  { value: 'DISAPPOINTED', icon: '😔', label: '아쉬움' },
-  { value: 'TIRED', icon: '😴', label: '피곤함' },
+  { value: 'LOVED', icon: '🥰', label: '행복함', tint: '#ffe4ec' },
+  { value: 'JOYFUL', icon: '😊', label: '즐거움', tint: '#fff3c4' },
+  { value: 'EXCITED', icon: '🤩', label: '설렘', tint: '#efe4ff' },
+  { value: 'CALM', icon: '😌', label: '편안함', tint: '#ddf4e4' },
+  { value: 'NEUTRAL', icon: '😐', label: '보통', tint: '#eceff3' },
+  { value: 'DISAPPOINTED', icon: '😞', label: '아쉬움', tint: '#e1ecff' },
+  { value: 'SAD', icon: '😢', label: '슬픔', tint: '#dde7f5' },
+  { value: 'TIRED', icon: '😴', label: '피곤함', tint: '#f4e9df' },
 ] as const
 
 export type Mood = (typeof MOODS)[number]['value']
@@ -28,7 +31,7 @@ export function listJournals(query: { from?: string; to?: string }, signal?: Abo
 }
 
 export function listJournalPage(
-  query: { order: 'newest' | 'oldest'; cursor: string | null; limit: number },
+  query: { order: 'newest' | 'oldest'; cursor: string | null; limit: number; from?: string; to?: string },
   signal?: AbortSignal,
 ) {
   return apiRequest<{ items: Journal[]; nextCursor: string | null }>('GET', '/journals/page', { query, signal })

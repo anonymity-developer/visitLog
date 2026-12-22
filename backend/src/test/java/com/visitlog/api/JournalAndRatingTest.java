@@ -24,7 +24,8 @@ class JournalAndRatingTest extends ApiTestSupport {
 
     @Test
     void journeyJournalBelongsToItsOwnerAndStaysOnItsOwnDate() throws Exception {
-        var entry = objectMapper.createObjectNode().putNull("version").put("mood", "JOYFUL").put("body", "하루 기록");
+        var entry = objectMapper.createObjectNode().putNull("version").put("mood", "JOYFUL").put("title", "첫 일기")
+                .put("body", "하루 기록");
         putJournal(USER_A, entry).andExpect(status().isCreated()).andExpect(jsonPath("$.version").value(0));
         putJournal(USER_A, entry).andExpect(status().isConflict());
         getAs(USER_B, JOURNAL).andExpect(status().isNotFound());
@@ -36,17 +37,21 @@ class JournalAndRatingTest extends ApiTestSupport {
         deleteVisit(USER_A, visit, 1).andExpect(status().isNoContent());
         getAs(USER_A, "/api/v1/journals?to=" + DAY).andExpect(jsonPath("$[0].mood").value("JOYFUL"));
 
-        putJournal(USER_A, Map.of("version", 0, "title", "새 제목"))
+        putJournal(USER_A, Map.of("version", 0, "title", "새 제목", "mood", "LOVED"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
-        putJournal(USER_B, Map.of("version", 0, "title", "다른 사용자")).andExpect(status().isNotFound());
+        putJournal(USER_B, Map.of("version", 0, "title", "다른 사용자", "mood", "SAD")).andExpect(status().isNotFound());
         mvc.perform(as(USER_A, delete(JOURNAL).param("version", "0"))).andExpect(status().isConflict());
         mvc.perform(as(USER_A, delete(JOURNAL).param("version", "1"))).andExpect(status().isNoContent());
     }
 
     @Test
-    void journalChecksEmptyContentAndMoods() throws Exception {
-        putJournal(USER_A, Map.of("title", " ")).andExpect(status().isBadRequest());
-        putJournal(USER_A, Map.of("mood", "UNKNOWN")).andExpect(status().isBadRequest());
+    void journalRequiresATitleAndAMoodButNotABody() throws Exception {
+        putJournal(USER_A, Map.of("title", " ", "mood", "JOYFUL")).andExpect(status().isBadRequest());
+        putJournal(USER_A, Map.of("title", "제목", "mood", "UNKNOWN")).andExpect(status().isBadRequest());
+        putJournal(USER_A, Map.of("title", "제목", "body", "감정 없이")).andExpect(status().isBadRequest());
+        putJournal(USER_A, Map.of("mood", "SAD", "body", "제목 없이")).andExpect(status().isBadRequest());
+        putJournal(USER_A, Map.of("title", "내용 없는 날", "mood", "SAD")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mood").value("SAD"));
     }
 
     @Test

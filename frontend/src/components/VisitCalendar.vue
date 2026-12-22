@@ -8,8 +8,8 @@ import { listVisits } from '../api/visits'
 import { toIsoDate } from '../composables/useDateFilter'
 
 /**
- * Month calendar. Days with a journal mood show the mood emoji on a tinted cell;
- * a blue dot marks days with visits, an orange dot a journal without a mood.
+ * Month calendar: a blue ring marks days with visits, and a journal's mood emoji on a tinted cell marks
+ * days with a journal. A journal saved before moods were required shows a plain notebook.
  */
 const props = defineProps<{
   /** Highlighted day (YYYY-MM-DD), if any. */
@@ -22,17 +22,9 @@ const emit = defineEmits<{ select: [date: string] }>()
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
   .format(new Date())
 
-const MOOD_TINT: Record<Mood, string> = {
-  JOYFUL: '#fff3c4',
-  CALM: '#ddf4e4',
-  EXCITED: '#efe4ff',
-  NEUTRAL: '#eceff3',
-  DISAPPOINTED: '#e1ecff',
-  TIRED: '#f4e9df',
-}
 
 const page = ref<{ month: number; year: number }>({ month: new Date().getMonth() + 1, year: new Date().getFullYear() })
-const visitDays = ref<string[]>([])
+const visitDays = ref<Set<string>>(new Set())
 const moods = ref<Map<string, Mood | null>>(new Map())
 const todayMood = ref<{ loaded: boolean; mood: Mood | null; hasJournal: boolean }>({ loaded: false, mood: null, hasJournal: false })
 let controller: AbortController | null = null
@@ -46,7 +38,7 @@ async function loadMarks() {
   try {
     const [monthVisits, monthJournals] = await Promise.all([listVisits(query, signal), listJournals(query, signal)])
     if (signal.aborted) return
-    visitDays.value = monthVisits.flatMap((visit) => visit.localDate ? [visit.localDate] : [])
+    visitDays.value = new Set(monthVisits.flatMap((visit) => visit.localDate ? [visit.localDate] : []))
     moods.value = new Map(monthJournals.map((journal) => [journal.localDate, journal.mood]))
   } catch {
     // Marks are a convenience; the calendar still works without them.
@@ -72,11 +64,7 @@ function toDate(iso: string) {
 }
 
 const attributes = computed(() => {
-  const journalsWithoutMood = [...moods.value.entries()].filter(([, mood]) => !mood).map(([date]) => toDate(date))
-  const list: object[] = [
-    { key: 'visits', dot: { color: 'blue' }, dates: [...new Set(visitDays.value)].map(toDate) },
-    { key: 'journals', dot: { color: 'orange' }, dates: journalsWithoutMood },
-  ]
+  const list: object[] = []
   if (props.selected) list.push({ key: 'selected', highlight: { color: 'blue', fillMode: 'outline' }, dates: toDate(props.selected) })
   return list
 })
@@ -112,19 +100,19 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       <template #day-content="{ day, dayProps, dayEvents }">
         <span
           v-bind="dayProps"
-          :class="['mood-cell', { 'has-mood': moodOn(day.id), 'is-today-cell': day.id === today }]"
-          :style="moodOn(day.id) ? { background: MOOD_TINT[moods.get(day.id)!] } : undefined"
-          :aria-label="moodOn(day.id) ? `${dayProps['aria-label']}, 기분 ${moodOn(day.id)!.label}` : dayProps['aria-label']"
+          :class="['mood-cell', { 'has-mood': moodOn(day.id), 'has-visit': visitDays.has(day.id), 'is-today-cell': day.id === today }]"
+          :style="moodOn(day.id) ? { background: moodOn(day.id)!.tint } : undefined"
+          :aria-label="[dayProps['aria-label'], visitDays.has(day.id) ? '방문 기록 있음' : '', moodOn(day.id) ? `기분 ${moodOn(day.id)!.label}` : ''].filter(Boolean).join(', ')"
           v-on="dayEvents"
         >
           <span class="mood-num">{{ day.label }}</span>
-          <span class="mood-emoji" aria-hidden="true">{{ moodOn(day.id)?.icon ?? '' }}</span>
+          <span class="mood-emoji" aria-hidden="true">{{ moodOn(day.id)?.icon ?? (moods.has(day.id) ? '📔' : '') }}</span>
         </span>
       </template>
     </Calendar>
 
     <RouterLink :to="`/days/${today}`" class="today-mood press" :class="{ 'is-set': todayInfo }">
-      <span class="today-mood-icon" :style="todayInfo ? { background: MOOD_TINT[todayMood.mood!] } : undefined" aria-hidden="true">
+      <span class="today-mood-icon" :style="todayInfo ? { background: todayInfo.tint } : undefined" aria-hidden="true">
         {{ todayInfo?.icon ?? '🙂' }}
       </span>
       <span class="cell-main">
@@ -142,9 +130,8 @@ function onMove(pages: Array<{ month: number; year: number }>) {
     </RouterLink>
 
     <p class="calendar-legend">
-      <span><i class="dot dot-visit"></i>방문</span>
-      <span><i class="dot dot-journal"></i>일기</span>
-      <span>☺️ 그날 기분</span>
+      <span><i class="ring-visit"></i>방문</span>
+      <span>😊 일기</span>
     </p>
   </div>
 </template>
@@ -157,6 +144,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
   font-size: 15px; font-weight: 500; line-height: 1.2;
 }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-mood) { font-weight: 700; }
+.mood-wrap :deep(.vc-day-content.mood-cell.has-visit) { box-shadow: inset 0 0 0 2px var(--primary); font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.is-today-cell .mood-num) { color: var(--primary); font-weight: 700; }
 .mood-wrap :deep(.vc-day.is-not-in-month .mood-cell) { opacity: 0; }
 .mood-emoji { min-height: 20px; font-size: 17px; line-height: 20px; }
@@ -169,7 +157,5 @@ function onMove(pages: Array<{ month: number; year: number }>) {
 
 .calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 4px 0; color: var(--text-3); font-size: 13px; }
 .calendar-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
-.dot-visit { background: #3182f6; }
-.dot-journal { background: #fe9800; }
+.ring-visit { display: inline-block; width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--primary); }
 </style>

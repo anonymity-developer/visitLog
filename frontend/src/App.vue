@@ -3,7 +3,6 @@ import { useWindowScroll } from '@vueuse/core'
 import { BookHeart, CalendarDays, ChevronLeft, House, Map as MapIcon, Plus, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import HealthBadge from './components/HealthBadge.vue'
 import AppToast from './components/ui/AppToast.vue'
 import { useCurrentUser } from './composables/useCurrentUser'
 
@@ -41,7 +40,6 @@ function goBack() {
         <p class="appbar-title">{{ route.meta.title }}</p>
       </template>
       <div class="appbar-actions">
-        <HealthBadge v-if="route.name === 'home'" />
         <label class="user-pill">
           <span class="avatar"><UserRound :size="15" aria-hidden="true" /></span>
           <span>{{ userLabel }}</span>
