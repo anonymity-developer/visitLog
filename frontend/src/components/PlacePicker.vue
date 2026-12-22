@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { Check, ChevronRight, ExternalLink, MapPin, PencilLine, Search, Sparkles } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorMessage } from '../api/client'
 import { createPlace, importPlace, listImagePlaceHints, searchPlaces } from '../api/places'
 import type { Coordinates, ImagePlaceHint, PlaceCandidate, PlaceCategory, PlaceSearch } from '../api/places'
+import { useToast } from '../composables/useToast'
 import type { Place } from '../types/api'
 import LocationPicker from './LocationPicker.vue'
+import BottomSheet from './ui/BottomSheet.vue'
 
 const props = defineProps<{
   places: Place[]
@@ -16,15 +19,16 @@ const props = defineProps<{
 
 const placeId = defineModel<number | null>({ required: true })
 const emit = defineEmits<{ created: [place: Place] }>()
+const toast = useToast()
 
-const creating = ref(false)
+const open = ref(false)
+const step = ref<'pick' | 'create'>('pick')
 const name = ref('')
 const latitude = ref<number | null>(null)
 const longitude = ref<number | null>(null)
 const saving = ref(false)
 const error = ref('')
 const searching = ref(false)
-const searchOpen = ref(false)
 const searchError = ref('')
 const query = ref('')
 const mode = ref<PlaceSearch['mode']>('keyword')
@@ -41,9 +45,16 @@ const trimmedName = computed(() => name.value.trim())
 const hintNames = computed(() => [...new Set(hints.value.flatMap((hint) => hint.name ? [hint.name] : []))])
 const hintCategories = computed(() => [...new Set(hints.value.flatMap((hint) => hint.category === 'unknown' ? [] : [hint.category]))])
 
-watch(() => [searchOpen.value, props.draftId] as const, async ([open, id], _, invalidate) => {
-  hints.value = []
-  if (!open || !id) return
+// Keep the draft's saved place selectable even if the place list failed to load or is stale.
+const options = computed(() =>
+  props.current && !props.places.some((place) => place.id === props.current?.id)
+    ? [props.current, ...props.places]
+    : props.places,
+)
+const chosenPlace = computed(() => options.value.find((place) => place.id === placeId.value) ?? null)
+
+watch(() => [open.value, props.draftId] as const, async ([isOpen, id], _, invalidate) => {
+  if (!isOpen || !id) return
   const request = new AbortController()
   invalidate(() => request.abort())
   try {
@@ -54,18 +65,35 @@ watch(() => [searchOpen.value, props.draftId] as const, async ([open, id], _, in
   }
 })
 
-function onSelect(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  placeId.value = value === '' ? null : Number(value)
+function openSheet() {
+  if (props.disabled) return
+  step.value = 'pick'
+  error.value = ''
+  open.value = true
 }
 
-function openForm() {
-  creating.value = true
+function choose(id: number | null) {
+  placeId.value = id
+  open.value = false
+}
+
+function startCreate(candidate: PlaceCandidate | null) {
+  step.value = 'create'
   name.value = ''
   latitude.value = null
   longitude.value = null
   error.value = ''
-  selected.value = null
+  selected.value = candidate
+  // Kakao's name and coordinates may only be shown, not stored, so they never prefill the form.
+  // The draft's own photo GPS is the user's data: use it as the starting pin when there is one.
+  if (candidate && center.value) onLocation(center.value.latitude, center.value.longitude)
+}
+
+/** Enter while a Korean syllable is still being composed only commits the syllable; it must not submit. */
+function onEnter(event: KeyboardEvent, action: () => unknown) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void action()
 }
 
 async function find(wide = false, suggestion?: string) {
@@ -96,29 +124,11 @@ async function find(wide = false, suggestion?: string) {
   }
 }
 
-function selectCandidate(candidate: PlaceCandidate) {
-  openForm()
-  selected.value = candidate
-  // Kakao's name and coordinates may only be shown, not stored, so they never prefill the form.
-  // The draft's own photo GPS is the user's data: use it as the starting pin when there is one.
-  if (center.value) onLocation(center.value.latitude, center.value.longitude)
-  searchOpen.value = false
-}
-
-/** Enter while a Korean syllable is still being composed only commits the syllable; it must not submit. */
-function onEnter(event: KeyboardEvent, action: () => unknown) {
-  if (event.isComposing || event.keyCode === 229) return
-  event.preventDefault()
-  void action()
-}
-
 function findHintCategory(value: PlaceCategory) {
   category.value = value
   mode.value = 'nearby'
   void find()
 }
-
-onBeforeUnmount(() => controller?.abort())
 
 function onLocation(lat: number | null, lng: number | null) {
   latitude.value = lat
@@ -137,7 +147,8 @@ async function submit() {
       : await createPlace(fields)
     emit('created', place)
     placeId.value = place.id
-    creating.value = false
+    open.value = false
+    toast.show(place.latitude === null ? `'${place.name}'을 좌표 없이 만들었어요` : `'${place.name}'을 만들었어요`)
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -145,123 +156,193 @@ async function submit() {
   }
 }
 
-function placeLabel(place: Place): string {
-  return place.latitude === null ? `${place.name} (좌표 없음)` : place.name
-}
-
-// Keep the draft's saved place selectable even if the place list failed to load or is stale.
-const options = computed(() =>
-  props.current && !props.places.some((place) => place.id === props.current?.id)
-    ? [props.current, ...props.places]
-    : props.places,
-)
+onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
-  <div class="place-picker">
-    <div class="place-select-row">
-      <select :id="inputId" :value="placeId ?? ''" :disabled="disabled" @change="onSelect">
-        <option value="">장소 미정</option>
-        <option v-for="place in options" :key="place.id" :value="place.id">{{ placeLabel(place) }}</option>
-      </select>
-    </div>
+  <button
+    :id="inputId"
+    type="button"
+    class="place-trigger"
+    :class="{ 'is-empty': !chosenPlace }"
+    :disabled="disabled"
+    aria-haspopup="dialog"
+    @click="openSheet"
+  >
+    <span class="cell-icon" :class="{ 'is-set': chosenPlace }"><MapPin :size="20" aria-hidden="true" /></span>
+    <span class="cell-main">
+      <span class="cell-title">{{ chosenPlace?.name ?? '장소를 골라 주세요' }}</span>
+      <span class="cell-sub">
+        <template v-if="!chosenPlace">검색하거나 내 장소에서 고를 수 있어요</template>
+        <template v-else-if="chosenPlace.latitude === null">좌표 없음 · 지도에는 표시되지 않아요</template>
+        <template v-else>지도에 표시돼요</template>
+      </span>
+    </span>
+    <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
+  </button>
 
-    <div class="actions search-actions">
-      <button type="button" class="button button-small" :disabled="disabled || saving"
-        :aria-expanded="searchOpen" @click="searchOpen = !searchOpen; creating = false">장소 검색</button>
-      <button v-if="!creating" type="button" class="button button-small" :disabled="disabled"
-        @click="searchOpen = false; openForm()">직접 입력</button>
-    </div>
-
-    <section v-if="searchOpen" class="place-form" aria-label="카카오맵 장소 검색">
-      <div v-if="hintNames.length || hintCategories.length">
-        <p class="small muted">사진에서 찾은 단서</p>
-        <p v-if="hintNames.length > 1" class="small muted">
-          서로 다른 상호가 보여요. 여러 장소를 방문했다면 사진을 확인해 새 초안으로 나눠 보세요.
-        </p>
-        <div class="actions">
-          <button v-for="word in hintNames" :key="word" type="button" class="button button-small"
-            :disabled="searching" @click="find(false, word)">{{ word }}</button>
-          <button v-for="kind in hintCategories" :key="kind" type="button" class="button button-small"
-            :disabled="searching" @click="findHintCategory(kind)">주변 {{ categoryNames[kind] }}</button>
-        </div>
+  <BottomSheet
+    v-model:open="open"
+    :title="step === 'pick' ? '어디였나요?' : '이 장소로 기록할까요?'"
+    :description="step === 'pick' ? '가게 이름이나 주소로 찾거나 내 장소에서 골라 주세요.' : '핀을 확인하고 내 기록에 쓸 이름을 적어 주세요.'"
+  >
+    <!-- Step 1: search or pick -->
+    <template v-if="step === 'pick'">
+      <div class="segmented picker-modes" role="group" aria-label="찾는 방법">
+        <button type="button" :aria-pressed="mode === 'keyword'" @click="mode = 'keyword'">가게 이름</button>
+        <button type="button" :aria-pressed="mode === 'address'" @click="mode = 'address'">주소</button>
+        <button v-if="draftId" type="button" :aria-pressed="mode === 'nearby'" @click="mode = 'nearby'">촬영 위치 주변</button>
       </div>
-      <label class="field">
-        <span>찾는 방법</span>
-        <select v-model="mode" :disabled="searching">
-          <option value="keyword">가게 이름</option>
-          <option value="address">주소</option>
-          <option v-if="draftId" value="nearby">촬영 위치 주변</option>
-        </select>
-      </label>
-      <label v-if="mode === 'nearby'" class="field">
-        <span>장소 종류</span>
-        <select v-model="category" :disabled="searching">
-          <option value="food">음식점</option>
-          <option value="cafe">카페</option>
-          <option value="tourism">관광명소</option>
-          <option value="culture">문화시설</option>
-        </select>
-      </label>
-      <label v-else class="field">
-        <span>{{ mode === 'address' ? '도로명·지번 주소' : '가게 이름과 지역' }}</span>
-        <input v-model="query" maxlength="100"
-          :placeholder="mode === 'address' ? '예: 부산 해운대구 달맞이길' : '예: 해운대 카페'" @keydown.enter="onEnter($event, find)" />
-      </label>
-      <div class="actions">
-        <button type="button" class="button button-primary button-small"
-          :disabled="searching || (mode !== 'nearby' && !query.trim())" @click="find()">
-          {{ searching ? '찾는 중…' : '검색' }}
+
+      <div v-if="mode === 'nearby'" class="category-row" role="group" aria-label="장소 종류">
+        <button
+          v-for="(label, key) in categoryNames"
+          :key="key"
+          type="button"
+          class="chip chip-filled"
+          :aria-pressed="category === key"
+          @click="category = key; find()"
+        >{{ label }}</button>
+      </div>
+      <form v-else class="picker-search" @submit.prevent>
+        <Search :size="20" class="picker-search-icon" aria-hidden="true" />
+        <input
+          v-model="query"
+          type="text"
+          maxlength="100"
+          enterkeyhint="search"
+          :placeholder="mode === 'address' ? '예: 부산 해운대구 달맞이길' : '예: 해운대 카페'"
+          :aria-label="mode === 'address' ? '도로명·지번 주소' : '가게 이름과 지역'"
+          @keydown.enter="onEnter($event, find)"
+        />
+        <button type="button" class="button button-primary button-small" :disabled="searching || !query.trim()" @click="find()">
+          {{ searching ? '찾는 중' : '검색' }}
         </button>
-        <button v-if="results?.length === 0 && center && lastSearch?.mode === 'keyword' && !lastSearch.wide"
-          type="button" class="button button-small" @click="find(true)">지역 제한 없이 찾기</button>
+      </form>
+
+      <div v-if="hintNames.length || hintCategories.length" class="hint-block">
+        <p class="hint-title"><Sparkles :size="14" aria-hidden="true" /> 사진에서 찾은 단서</p>
+        <div class="chip-wrap">
+          <button v-for="word in hintNames" :key="word" type="button" class="chip chip-filled" :disabled="searching" @click="find(false, word)">{{ word }}</button>
+          <button v-for="kind in hintCategories" :key="kind" type="button" class="chip chip-filled" :disabled="searching" @click="findHintCategory(kind)">주변 {{ categoryNames[kind] }}</button>
+        </div>
+        <p v-if="hintNames.length > 1" class="small muted">서로 다른 상호가 보여요. 여러 곳을 들렀다면 초안을 나눠 보세요.</p>
       </div>
+
       <p v-if="searchError" class="text-error small" role="alert">{{ searchError }}</p>
-      <p v-else-if="results?.length === 0" class="small muted" role="status">검색 결과가 없어요.</p>
-      <ul v-else-if="results?.length" class="place-results" aria-label="카카오맵 검색 결과">
-        <li v-for="(item, index) in results" :key="item.providerPlaceId ?? index">
-          <div>
-            <strong>{{ item.name }}</strong>
-            <div v-if="item.address && item.address !== item.name" class="small muted">{{ item.address }}</div>
-            <div v-if="item.category || item.distanceMeters !== null" class="small muted">
-              {{ [item.category, item.distanceMeters !== null ? item.distanceMeters + 'm' : null].filter(Boolean).join(' · ') }}
-            </div>
-          </div>
-          <div class="actions">
-            <a v-if="item.providerUrl" class="small" :href="item.providerUrl" target="_blank" rel="noopener noreferrer">카카오맵</a>
-            <button type="button" class="button button-small" @click="selectCandidate(item)">이 장소 선택</button>
-          </div>
+      <template v-else-if="results">
+        <p v-if="results.length === 0" class="picker-empty" role="status">
+          검색 결과가 없어요.
+          <button v-if="center && lastSearch?.mode === 'keyword' && !lastSearch.wide" type="button" class="link-button" @click="find(true)">지역 제한 없이 찾기</button>
+        </p>
+        <ul v-else class="picker-list" aria-label="카카오맵 검색 결과">
+          <li v-for="(item, index) in results" :key="item.providerPlaceId ?? index" class="picker-result">
+            <button type="button" class="cell" @click="startCreate(item)">
+              <span class="cell-main">
+                <span class="cell-title">{{ item.name }}</span>
+                <span class="cell-sub">
+                  {{ item.address !== item.name ? item.address : '' }}
+                  <template v-if="item.distanceMeters !== null"> · 사진에서 {{ item.distanceMeters }}m</template>
+                </span>
+                <span v-if="item.category" class="cell-sub">{{ item.category }}</span>
+              </span>
+            </button>
+            <a v-if="item.providerUrl" class="result-link" :href="item.providerUrl" target="_blank" rel="noopener noreferrer"
+              :aria-label="`${item.name} 카카오맵에서 보기`">카카오맵 <ExternalLink :size="12" aria-hidden="true" /></a>
+          </li>
+        </ul>
+      </template>
+
+      <h3 class="picker-section">내 장소</h3>
+      <ul class="picker-list">
+        <li>
+          <button type="button" class="cell" @click="startCreate(null)">
+            <span class="cell-icon is-set"><PencilLine :size="18" aria-hidden="true" /></span>
+            <span class="cell-main"><span class="cell-title">직접 입력해서 만들기</span></span>
+          </button>
+        </li>
+        <li v-for="place in options" :key="place.id">
+          <button type="button" class="cell" :aria-pressed="placeId === place.id" @click="choose(place.id)">
+            <span class="cell-main">
+              <span class="cell-title">{{ place.name }}</span>
+              <span v-if="place.latitude === null" class="cell-sub">좌표 없음</span>
+            </span>
+            <Check v-if="placeId === place.id" class="picked" :size="20" aria-hidden="true" />
+          </button>
+        </li>
+        <li>
+          <button type="button" class="cell" :aria-pressed="placeId === null" @click="choose(null)">
+            <span class="cell-main"><span class="cell-title muted">장소 미정으로 두기</span></span>
+            <Check v-if="placeId === null" class="picked" :size="20" aria-hidden="true" />
+          </button>
         </li>
       </ul>
-    </section>
+    </template>
 
-    <div v-if="creating" class="place-form">
-      <p v-if="selected" class="small">
-        카카오맵 검색 결과 <strong>{{ selected.name }}</strong>
-        <span v-if="selected.address && selected.address !== selected.name"> · {{ selected.address }}</span>
+    <!-- Step 2: confirm pin and name -->
+    <template v-else>
+      <div v-if="selected" class="chosen">
+        <span>
+          <strong>{{ selected.name }}</strong>
+          <small v-if="selected.address && selected.address !== selected.name">{{ selected.address }}</small>
+        </span>
+        <button type="button" class="link-button" @click="step = 'pick'">바꾸기</button>
+      </div>
+      <p class="picker-help">
+        <template v-if="selected && center">핀은 사진 촬영 위치에 찍어 뒀어요. 지도를 눌러 옮길 수 있어요.</template>
+        <template v-else-if="selected">점선 원 근처를 눌러 핀을 찍어 주세요.</template>
+        <template v-else>지도를 눌러 위치를 찍어 주세요.</template>
       </p>
+      <LocationPicker :latitude="latitude" :longitude="longitude" :preview="selected" @change="onLocation" />
+      <button v-if="selected && center && (latitude !== center.latitude || longitude !== center.longitude)" type="button"
+        class="link-button" @click="onLocation(center.latitude, center.longitude)">사진 촬영 위치로 되돌리기</button>
+
       <label class="field">
         <span>내 기록에 쓸 장소 이름</span>
         <input v-model="name" type="text" maxlength="100" placeholder="예: 바닷가 국숫집" @keydown.enter="onEnter($event, submit)" />
       </label>
-      <button v-if="selected && center" type="button" class="button button-small"
-        @click="onLocation(center.latitude, center.longitude)">사진 촬영 위치로 기록</button>
-      <LocationPicker :latitude="latitude" :longitude="longitude" :preview="selected" @change="onLocation" />
       <p v-if="error" class="text-error small" role="alert">{{ error }}</p>
-      <div class="actions">
-        <button type="button" class="button button-primary button-small" :disabled="!trimmedName || saving" @click="submit">
-          {{ saving ? '만드는 중…' : '장소 만들기' }}
-        </button>
-        <button type="button" class="button button-small" :disabled="saving" @click="creating = false">취소</button>
-      </div>
-    </div>
-  </div>
+    </template>
+
+    <template v-if="step === 'create'" #footer>
+      <button type="button" class="button" :disabled="saving" @click="step = 'pick'">이전</button>
+      <button type="button" class="button button-primary" :disabled="!trimmedName || saving" @click="submit">
+        {{ saving ? '만드는 중…' : latitude === null ? '좌표 없이 만들기' : '이 장소로 만들기' }}
+      </button>
+    </template>
+  </BottomSheet>
 </template>
 
 <style scoped>
-.search-actions { margin-top: 0.45rem; }
-.place-results { list-style: none; margin: 0; padding: 0; }
-.place-results li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-  gap: 0.45rem; padding: 0.65rem 0; border-bottom: 1px solid var(--border, #d8cfc4); }
-.place-results li:last-child { border-bottom: 0; }
+.place-trigger { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 14px; border: 0; border-radius: 16px; background: var(--fill); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform .12s; }
+.place-trigger:active:not(:disabled) { transform: scale(.98); }
+.place-trigger:disabled { opacity: .6; cursor: default; }
+.place-trigger.is-empty .cell-title { color: var(--text-3); }
+.place-trigger .cell-icon { background: var(--card); }
+.cell-icon.is-set { background: var(--primary-soft); color: var(--primary); }
+
+.picker-modes { margin-bottom: 12px; }
+.picker-search { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 6px 0 14px; border-radius: 14px; background: var(--fill); }
+.picker-search:focus-within { background: var(--card); box-shadow: inset 0 0 0 2px var(--primary); }
+.picker-search-icon { flex: none; color: var(--text-3); }
+.picker-search input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; background: none; box-shadow: none; }
+.picker-search input:focus { box-shadow: none; background: none; }
+.category-row, .chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-filled { background: var(--fill); }
+.hint-block { margin-top: 16px; }
+.hint-title { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; color: var(--primary); font-size: 13px; font-weight: 700; }
+
+.picker-list { margin: 8px calc(-1 * var(--gutter)) 0; padding: 0; list-style: none; }
+.picker-result { display: flex; align-items: center; padding-right: var(--gutter); }
+.picker-result .cell { flex: 1; min-width: 0; }
+.result-link { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 7px 10px; border-radius: 10px; background: var(--fill); color: var(--text-2); font-size: 13px; font-weight: 600; text-decoration: none; }
+.picker-empty { margin: 16px 0 0; color: var(--text-3); font-size: 15px; }
+.picker-section { margin: 24px 0 0; color: var(--text-3); font-size: 13px; font-weight: 600; }
+.picked { flex: none; color: var(--primary); }
+.cell[aria-pressed="true"] .cell-title { color: var(--primary); }
+
+.chosen { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--fill); }
+.chosen strong { display: block; font-size: 16px; }
+.chosen small { display: block; color: var(--text-3); font-size: 13px; }
+.picker-help { margin: 14px 0 8px; color: var(--text-2); font-size: 14px; }
 </style>

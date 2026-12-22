@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BookOpen, ChevronRight, MapPin, NotebookPen, Users } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '../api/client'
@@ -8,11 +9,10 @@ import DateFilterBar from '../components/DateFilterBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
-import { formatLocalDate, formatLocalTime, useDateFilter } from '../composables/useDateFilter'
+import StarScore from '../components/ui/StarScore.vue'
+import { formatDayHeading, formatKoreanTime, useDateFilter } from '../composables/useDateFilter'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
-
-const MAX_THUMBS = 4
 
 const router = useRouter()
 const route = useRoute()
@@ -28,6 +28,8 @@ watch(() => route.query.unknown, (unknown) => {
   if (unknown === '1') filter.setAll()
 }, { immediate: true })
 
+// ---------------------------------------------------------------- list
+
 const groups = computed(() => {
   const byDate = new Map<string | null, Visit[]>()
   const journalByDate = new Map(journals.value.map((journal) => [journal.localDate, journal]))
@@ -37,8 +39,9 @@ const groups = computed(() => {
     if (list) list.push(visit)
     else byDate.set(visit.localDate, [visit])
   }
+  // Newest day first reads like a feed; unknown dates go last.
   return [...byDate.entries()]
-    .sort(([a], [b]) => a === null ? 1 : b === null ? -1 : a.localeCompare(b))
+    .sort(([a], [b]) => a === null ? 1 : b === null ? -1 : b.localeCompare(a))
     .map(([date, items]) => {
       const journal = date ? journalByDate.get(date) : undefined
       return { date, items, journal, mood: moodFor(journal?.mood) }
@@ -72,41 +75,39 @@ async function load() {
 }
 
 watch(filter.query, load, { immediate: true, deep: true })
-onBeforeUnmount(() => controller?.abort())
 
-function focusDay(date: string) {
-  filter.setDay(date)
-}
+// Diary "today" follows the Korean calendar day, as on main (Asia/Seoul), not the browser zone.
+const today = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).format(new Date())
+const selectedDay = computed(() => filter.isSingleDay.value ? filter.from.value : null)
 
 function showDayOnMap(date: string) {
   filter.setDay(date)
   void router.push('/map')
 }
 
-const diaryDay = ref(new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Seoul',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-}).format(new Date()))
-
-function openDiary() {
-  if (diaryDay.value) void router.push(`/days/${diaryDay.value}`)
-}
+onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
   <section class="page-head">
     <h1>타임라인</h1>
-    <p>사진으로 남긴 방문과 하루 일기를 날짜별로 모았어요.</p>
   </section>
 
   <DateFilterBar link-to="/map" />
-  <form class="actions journal-launch" @submit.prevent="openDiary">
-    <label for="diary-day">일기 날짜</label>
-    <input id="diary-day" v-model="diaryDay" type="date" required />
-    <button type="submit" class="button">하루 일기 열기</button>
-  </form>
+
+  <RouterLink :to="`/days/${selectedDay ?? today}`" class="diary-cta press">
+    <span class="cell-icon diary-icon"><NotebookPen :size="20" aria-hidden="true" /></span>
+    <span class="cell-main">
+      <span class="cell-title">{{ selectedDay ? `${formatDayHeading(selectedDay)} 일기` : '오늘 일기 쓰기' }}</span>
+      <span class="cell-sub">하루를 한 줄로 남겨 두세요</span>
+    </span>
+    <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
+  </RouterLink>
 
   <StateMessage v-if="!filter.isValid.value" kind="empty" title="날짜 범위를 확인해 주세요" />
   <StateMessage v-else-if="state === 'loading'" kind="loading" title="방문을 불러오는 중이에요" />
@@ -115,60 +116,59 @@ function openDiary() {
     v-else-if="groups.length === 0"
     kind="empty"
     :title="filter.from.value || filter.to.value ? '이 기간에 기록이 없어요' : '아직 기록이 없어요'"
-    description="사진을 올려 방문을 확정하거나 하루 일기를 작성해 보세요."
+    description="사진을 올려 방문을 확정하거나 하루 일기를 써 보세요."
   >
-    <RouterLink to="/upload" class="button">사진 올리기</RouterLink>
+    <RouterLink to="/upload" class="button button-primary">사진 올리기</RouterLink>
   </StateMessage>
 
-  <ol v-else class="timeline">
+  <ol v-else class="days">
     <li
       v-for="group in groups"
       :key="group.date ?? 'undated'"
       :id="group.date === null ? 'unknown-visits' : undefined"
-      class="timeline-day"
-      :class="{ 'timeline-undated': group.date === null }"
+      class="day"
     >
-      <header v-if="group.date === null" class="day-head">
-        <h2>{{ formatLocalDate(null) }}</h2>
-        <span class="muted small">방문 {{ group.items.length }}곳</span>
-        <p class="muted small">날짜를 모르는 방문이에요. 방문을 열어 수정하면 날짜를 넣을 수 있어요.</p>
+      <header class="day-header">
+        <h2 class="tnum">{{ formatDayHeading(group.date) }}</h2>
+        <span class="day-actions">
+          <button v-if="group.date && group.items.length" type="button" class="link-button" @click="showDayOnMap(group.date)">
+            <MapPin :size="14" aria-hidden="true" /> 지도
+          </button>
+          <RouterLink v-if="group.date" :to="`/days/${group.date}`" class="link-button">
+            <BookOpen :size="14" aria-hidden="true" /> {{ group.journal ? '일기' : '일기 쓰기' }}
+          </RouterLink>
+        </span>
       </header>
-      <header v-else class="day-head">
-        <button type="button" class="day-title" :title="'이 날짜만 보기'" @click="focusDay(group.date)">
-          <h2>{{ formatLocalDate(group.date) }}</h2>
-        </button>
-        <span class="muted small">방문 {{ group.items.length }}곳</span>
-        <RouterLink :to="`/days/${group.date}`" class="link-button">{{ group.journal ? '하루 일기 보기' : '일기 쓰기' }}</RouterLink>
-        <button v-if="group.items.length" type="button" class="link-button" @click="showDayOnMap(group.date)">이 날 지도 보기</button>
-      </header>
+      <p v-if="group.date === null" class="hint">날짜를 모르는 방문이에요. 방문을 열어 날짜를 넣을 수 있어요.</p>
 
-      <RouterLink v-if="group.journal" :to="`/days/${group.date}`" class="journal-preview">
-        <span v-if="group.mood"><span aria-hidden="true">{{ group.mood.icon }}</span> {{ group.mood.label }}</span>
+      <RouterLink v-if="group.journal" :to="`/days/${group.date}`" class="journal press">
+        <span v-if="group.mood" class="journal-mood"><span aria-hidden="true">{{ group.mood.icon }}</span> {{ group.mood.label }}</span>
         <strong>{{ group.journal.title ?? '하루 일기' }}</strong>
-        <span v-if="group.journal.body" class="journal-excerpt muted">{{ group.journal.body }}</span>
+        <span v-if="group.journal.body" class="journal-body">{{ group.journal.body }}</span>
       </RouterLink>
 
-      <ul v-if="group.items.length" class="visit-list">
+      <ul v-if="group.items.length" class="cell-list">
         <li v-for="visit in group.items" :key="visit.id">
-          <RouterLink :to="`/visits/${visit.id}`" class="visit-card">
-            <div class="visit-card-body">
-              <span class="visit-time">{{ formatLocalTime(visit.localTime) }}</span>
-              <strong class="visit-place" :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</strong>
-              <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
-              <span v-if="visit.rating" class="muted small">내 별점 ★ {{ visit.rating }} / 5</span>
-              <span v-if="visit.companion" class="muted small">함께: {{ visit.companion }}</span>
-              <span v-if="visit.place && visit.place.latitude === null" class="muted small">좌표 없음 · 지도에 표시되지 않아요</span>
-            </div>
-            <div class="visit-thumbs">
-              <PhotoThumb
-                v-for="photo in visit.photos.slice(0, MAX_THUMBS)"
-                :key="photo.id"
-                :url="photo.thumbnailUrl"
-                :alt="photo.fileName"
-                size="sm"
-              />
-              <span v-if="visit.photos.length > MAX_THUMBS" class="more-count">+{{ visit.photos.length - MAX_THUMBS }}</span>
-            </div>
+          <RouterLink :to="`/visits/${visit.id}`" class="cell">
+            <span class="cell-thumb">
+              <PhotoThumb v-if="visit.photos[0]" :url="visit.photos[0].thumbnailUrl" alt="" size="sm" />
+              <span v-else class="cell-icon"><MapPin :size="20" aria-hidden="true" /></span>
+            </span>
+            <span class="cell-main">
+              <span class="cell-title" :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</span>
+              <span class="cell-sub tnum">
+                {{ formatKoreanTime(visit.localTime) }} · 사진 {{ visit.photos.length }}장
+                <template v-if="visit.place && visit.place.latitude === null"> · 좌표 없음</template>
+              </span>
+              <span v-if="visit.companion || weather[visit.id]" class="cell-extra">
+                <span v-if="visit.companion"><Users :size="12" aria-hidden="true" /> {{ visit.companion }}</span>
+                <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
+              </span>
+            </span>
+            <span class="cell-side">
+              <StarScore v-if="visit.rating" :value="visit.rating" />
+            </span>
+            <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
           </RouterLink>
         </li>
       </ul>
@@ -177,8 +177,23 @@ function openDiary() {
 </template>
 
 <style scoped>
-.journal-launch { margin-bottom: 1rem; }
-.journal-launch input { padding: .5rem; }
-.journal-preview { display: grid; gap: .3rem; margin: 0 0 1rem; padding: .8rem 1rem; border-radius: .6rem; border: 1px solid #dfd4c6; text-decoration: none; }
-.journal-excerpt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.diary-cta { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; padding: 14px 16px 14px 18px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
+.diary-icon { background: var(--orange-soft); color: var(--orange); }
+
+.days { margin: 0; padding: 0; list-style: none; }
+.day { margin-top: 8px; }
+.day-header { position: sticky; top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px)); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 2px 10px; background: var(--bg); }
+.day-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.day-actions { display: flex; gap: 12px; }
+.day-actions .link-button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; color: var(--text-3); font-size: 13px; }
+
+.journal { display: grid; gap: 4px; margin-bottom: 8px; padding: 16px 20px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
+.journal-mood { justify-self: start; padding: 2px 10px; border-radius: 999px; background: var(--orange-soft); color: #c25e00; font-size: 12px; font-weight: 600; }
+.journal strong { font-size: 16px; }
+.journal-body { overflow: hidden; color: var(--text-2); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+.cell-extra { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--text-3); font-size: 12px; }
+.cell-extra :deep(.weather-summary) { font-size: 12px; color: var(--text-3); }
+.is-unknown { color: var(--text-3); font-style: normal; }
 </style>

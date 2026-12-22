@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { ChevronRight, ImagePlus, Loader2, MapPin, Sparkles } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
 import { getUploadBatch } from '../api/uploads'
+import { listVisits } from '../api/visits'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
+import VisitCalendar from '../components/VisitCalendar.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
-import { formatLocalDate } from '../composables/useDateFilter'
+import StarScore from '../components/ui/StarScore.vue'
+import { formatKoreanTime, formatShortDate, toIsoDate, useDateFilter } from '../composables/useDateFilter'
 import { useRecentBatches } from '../composables/useRecentBatches'
 import { useVisitWeather } from '../composables/useVisitWeather'
-import type { UploadBatch } from '../types/api'
+import type { UploadBatch, Visit } from '../types/api'
 
 interface RecentVisit {
   id: number
@@ -20,24 +24,51 @@ interface RecentVisit {
   coverThumbnailUrl: string | null
 }
 
+const router = useRouter()
+const filter = useDateFilter()
 const visits = ref<RecentVisit[]>([])
 const weather = useVisitWeather(() => visits.value.map(({ id }) => id))
 const status = ref<'loading' | 'ready' | 'error'>('loading')
+const month = ref<Visit[] | null>(null)
 const pending = ref<UploadBatch>()
-const track = ref<HTMLElement>()
-const atStart = ref(true)
-const atEnd = ref(true)
 const { batches } = useRecentBatches()
 const controller = new AbortController()
 let poll: number | undefined
-let observer: ResizeObserver
+
+const now = new Date()
+const monthLabel = `${now.getMonth() + 1}월`
+
+const summary = computed(() => {
+  if (!month.value) return null
+  const places = new Set(month.value.map((visit) => visit.place?.id ?? `v${visit.id}`))
+  const ratings = month.value.map((visit) => visit.rating).filter((rating): rating is number => typeof rating === 'number')
+  return {
+    visits: month.value.length,
+    places: places.size,
+    photos: month.value.reduce((sum, visit) => sum + visit.photos.length, 0),
+    rating: ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : null,
+  }
+})
+
+const photoVisits = computed(() => visits.value.filter((visit) => visit.coverThumbnailUrl))
+const isAnalyzing = computed(() => pending.value && ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(pending.value.status))
+
+/** A calendar day opens the timeline narrowed to that day (the filter is shared with the map). */
+function openDay(date: string) {
+  filter.setDay(date)
+  void router.push('/timeline')
+}
 
 async function loadVisits() {
   status.value = 'loading'
   try {
-    visits.value = await apiRequest<RecentVisit[]>('GET', '/visits/recent', {
-      signal: controller.signal,
-    })
+    const [recent, thisMonth] = await Promise.all([
+      apiRequest<RecentVisit[]>('GET', '/visits/recent', { signal: controller.signal }),
+      listVisits({ from: toIsoDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: toIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }, controller.signal)
+        .catch(() => null),
+    ])
+    visits.value = recent
+    month.value = thisMonth
     status.value = 'ready'
   } catch {
     if (!controller.signal.aborted) status.value = 'error'
@@ -57,101 +88,160 @@ async function loadPending() {
   }
 }
 
-function updateControls() {
-  const el = track.value
-  if (!el) return
-  atStart.value = el.scrollLeft < 2
-  atEnd.value = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2
-}
-
-function move(direction: number) {
-  const el = track.value
-  if (!el) return
-  const first = el.children.item(0) as HTMLElement | null
-  const second = el.children.item(1) as HTMLElement | null
-  if (!first || !second) return
-  const step = second.offsetLeft - first.offsetLeft
-  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-  el.scrollTo({ left: (Math.round(el.scrollLeft / step) + direction) * step, behavior })
-}
-
 onMounted(() => {
-  observer = new ResizeObserver(updateControls)
-  if (track.value) observer.observe(track.value)
   void loadVisits()
   void loadPending()
 })
 onBeforeUnmount(() => {
   controller.abort()
   window.clearTimeout(poll)
-  observer?.disconnect()
 })
 </script>
 
 <template>
-  <section class="journal-intro" aria-labelledby="journal-title">
-    <div>
-      <h1 id="journal-title">나의 방문 기록장</h1>
-      <p>사진으로 다시 꺼내 보는 그날의 장소와 순간.</p>
-    </div>
-    <RouterLink to="/upload" class="button button-primary">사진 올리기 <span aria-hidden="true">↗</span></RouterLink>
+  <section class="page-head">
+    <h1 class="sr-only">기록장</h1>
   </section>
 
-  <RouterLink v-if="pending" :to="`/uploads/${pending.batchId}`" class="journal-pending">
-    <span>
-      <strong v-if="pending.status === 'FAILED'">다시 확인할 사진이 있어요</strong>
-      <strong v-else-if="pending.status === 'READY'">확인할 방문 초안이 있어요</strong>
-      <strong v-else>사진을 분석하고 있어요</strong>
-      <small v-if="pending.status === 'READY'">미확정 초안 {{ pending.openDraftCount }}개</small>
-      <small v-else-if="pending.status !== 'FAILED'">{{ pending.processedPhotoCount }} / {{ pending.photoCount }}장</small>
+  <!-- Monthly summary -->
+  <section class="card summary" aria-labelledby="summary-title">
+    <p class="summary-eyebrow">{{ monthLabel }} 기록</p>
+    <h2 id="summary-title" class="summary-title">
+      <template v-if="summary === null">이번 달 기록을<br />불러오고 있어요</template>
+      <template v-else-if="summary.visits === 0">이번 달은 아직<br />기록이 없어요</template>
+      <template v-else>이번 달 <em class="tnum">{{ summary.places }}곳</em>을<br />다녀왔어요</template>
+    </h2>
+    <dl class="summary-stats">
+      <div><dt>방문</dt><dd class="tnum">{{ summary?.visits ?? '–' }}<small>번</small></dd></div>
+      <div><dt>사진</dt><dd class="tnum">{{ summary?.photos ?? '–' }}<small>장</small></dd></div>
+      <div>
+        <dt>내 별점</dt>
+        <dd><StarScore v-if="summary?.rating" :value="summary.rating" :size="16" /><span v-else class="muted">–</span></dd>
+      </div>
+    </dl>
+  </section>
+
+  <!-- Upload in progress or drafts to finish -->
+  <RouterLink v-if="pending" :to="`/uploads/${pending.batchId}`" class="pending press">
+    <span class="pending-icon" :data-kind="pending.status === 'FAILED' ? 'error' : 'info'">
+      <Loader2 v-if="isAnalyzing" class="spin" :size="20" aria-hidden="true" />
+      <Sparkles v-else :size="20" aria-hidden="true" />
     </span>
-    <span aria-hidden="true">→</span>
+    <span class="pending-text">
+      <strong v-if="pending.status === 'FAILED'">다시 확인할 사진이 있어요</strong>
+      <strong v-else-if="pending.status === 'READY'">확정할 방문 초안이 {{ pending.openDraftCount }}개 있어요</strong>
+      <strong v-else>사진을 분석하고 있어요</strong>
+      <small v-if="pending.status === 'READY'">장소와 날짜를 확인하고 기록을 마무리하세요</small>
+      <small v-else-if="pending.status !== 'FAILED'" class="tnum">{{ pending.processedPhotoCount }} / {{ pending.photoCount }}장 분석함</small>
+      <small v-else>눌러서 실패한 사진을 확인하세요</small>
+    </span>
+    <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
   </RouterLink>
 
-  <section aria-labelledby="recent-visit-title">
-    <header class="journal-section-head">
-      <h2 id="recent-visit-title">최근 기록</h2>
-      <div v-if="visits.length > 1" class="journal-controls">
-        <button type="button" class="button" aria-label="이전 기록" :disabled="atStart" @click="move(-1)">←</button>
-        <button type="button" class="button" aria-label="다음 기록" :disabled="atEnd" @click="move(1)">→</button>
-      </div>
+  <section class="home-calendar" aria-labelledby="calendar-title">
+    <header class="section-head">
+      <h2 id="calendar-title">캘린더</h2>
+      <RouterLink to="/timeline" class="section-more">타임라인</RouterLink>
     </header>
-
-    <StateMessage v-if="status === 'loading'" kind="loading" title="최근 기록을 불러오는 중이에요" />
-    <StateMessage v-else-if="status === 'error'" kind="error" title="최근 기록을 불러오지 못했어요" @retry="loadVisits" />
-    <div v-else-if="!visits.length" class="journal-empty">
-      <span aria-hidden="true">✦</span>
-      <h3>첫 페이지를 채워 보세요</h3>
-      <p>사진을 올리고 방문을 확정하면 여기에 날짜순으로 모여요.</p>
-      <RouterLink to="/upload" class="button">첫 사진 올리기</RouterLink>
-    </div>
-
-    <div
-      v-show="visits.length"
-      ref="track"
-      class="journal-track"
-      aria-label="최근 방문 캐러셀"
-      role="region"
-      :tabindex="visits.length > 1 ? 0 : undefined"
-      @scroll.passive="updateControls"
-      @keydown.left.self.prevent="move(-1)"
-      @keydown.right.self.prevent="move(1)"
-    >
-      <RouterLink v-for="visit in visits" :key="visit.id" :to="`/visits/${visit.id}`" class="journal-card">
-        <PhotoThumb :url="visit.coverThumbnailUrl" :alt="visit.placeName ? `${visit.placeName} 방문 사진` : '방문 사진'" size="lg" />
-        <div class="journal-caption">
-          <time :datetime="visit.localDate">{{ formatLocalDate(visit.localDate) }} <template v-if="visit.localTime">· {{ visit.localTime }}</template></time>
-          <h3>{{ visit.placeName ?? '장소 미상' }}</h3>
-          <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
-          <p v-if="visit.note">{{ visit.note }}</p>
-          <span class="journal-card-link" aria-hidden="true">↗</span>
-        </div>
-      </RouterLink>
-    </div>
-
-    <div class="journal-links">
-      <RouterLink to="/timeline">전체 기록 보기 →</RouterLink>
-      <RouterLink to="/timeline?unknown=1#unknown-visits">날짜 미상 기록</RouterLink>
-    </div>
+    <VisitCalendar @select="openDay" />
   </section>
+
+  <StateMessage v-if="status === 'loading'" kind="loading" title="최근 기록을 불러오는 중이에요" />
+  <StateMessage v-else-if="status === 'error'" kind="error" title="최근 기록을 불러오지 못했어요" @retry="loadVisits" />
+
+  <section v-else-if="!visits.length" class="card empty">
+    <span class="empty-icon"><ImagePlus :size="28" aria-hidden="true" /></span>
+    <h2>첫 기록을 남겨 보세요</h2>
+    <p>여행 사진을 한꺼번에 올리면 촬영 시간과 위치로 방문을 나눠 드려요.</p>
+    <RouterLink to="/upload" class="button button-primary button-block">사진 올리기</RouterLink>
+  </section>
+
+  <template v-else>
+    <section v-if="photoVisits.length" aria-labelledby="photos-title">
+      <header class="section-head">
+        <h2 id="photos-title">최근 사진</h2>
+        <RouterLink to="/timeline" class="section-more">전체 보기</RouterLink>
+      </header>
+      <div class="photo-rail" role="list">
+        <RouterLink
+          v-for="visit in photoVisits"
+          :key="visit.id"
+          :to="`/visits/${visit.id}`"
+          class="photo-tile press"
+          role="listitem"
+        >
+          <PhotoThumb :url="visit.coverThumbnailUrl" :alt="visit.placeName ? `${visit.placeName} 사진` : '방문 사진'" size="lg" />
+          <span class="photo-caption">
+            <strong>{{ visit.placeName ?? '장소 미정' }}</strong>
+            <small class="tnum">{{ formatShortDate(visit.localDate) }}</small>
+          </span>
+        </RouterLink>
+      </div>
+    </section>
+
+    <section aria-labelledby="recent-title">
+      <header class="section-head">
+        <h2 id="recent-title">최근 방문</h2>
+        <RouterLink to="/map" class="section-more">지도로 보기</RouterLink>
+      </header>
+      <ul class="cell-list">
+        <li v-for="visit in visits" :key="visit.id">
+          <RouterLink :to="`/visits/${visit.id}`" class="cell">
+            <span class="cell-thumb">
+              <PhotoThumb v-if="visit.coverThumbnailUrl" :url="visit.coverThumbnailUrl" alt="" size="sm" />
+              <span v-else class="cell-icon"><MapPin :size="20" aria-hidden="true" /></span>
+            </span>
+            <span class="cell-main">
+              <span class="cell-title">{{ visit.placeName ?? '장소 미정' }}</span>
+              <span class="cell-sub tnum">
+                {{ formatShortDate(visit.localDate) }} · {{ formatKoreanTime(visit.localTime) }}
+              </span>
+            </span>
+            <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" class="cell-weather" />
+            <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
+          </RouterLink>
+        </li>
+      </ul>
+      <RouterLink to="/timeline?unknown=1#unknown-visits" class="link-button unknown-link">날짜를 모르는 기록 보기</RouterLink>
+    </section>
+  </template>
 </template>
+
+<style scoped>
+.summary { padding: 24px 20px 20px; }
+.summary-eyebrow { margin: 0 0 6px; color: var(--text-2); font-size: 15px; font-weight: 500; }
+.summary-title { margin: 0 0 20px; font-size: 24px; font-weight: 700; line-height: 1.4; letter-spacing: -.03em; }
+.summary-title em { font-style: normal; color: var(--primary); }
+.summary-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.summary-stats > div { padding: 14px 12px; border-radius: 14px; background: var(--fill); }
+.summary-stats dt { color: var(--text-3); font-size: 13px; font-weight: 500; }
+.summary-stats dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+.summary-stats small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+
+.home-calendar { margin-bottom: 12px; }
+.home-calendar .section-head { margin-top: 28px; }
+.pending { display: flex; align-items: center; gap: 14px; padding: 16px 16px 16px 18px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
+.pending-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
+.pending-icon[data-kind="error"] { background: var(--red-soft); color: var(--red); }
+.pending-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pending-text strong { font-size: 16px; font-weight: 600; }
+.pending-text small { color: var(--text-3); font-size: 14px; }
+.spin { animation: spin 1s linear infinite; }
+
+.photo-rail { display: flex; gap: 10px; margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 4px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); scrollbar-width: none; }
+.photo-rail::-webkit-scrollbar { display: none; }
+.photo-tile { position: relative; flex: none; width: 140px; aspect-ratio: 3 / 4; border-radius: 18px; overflow: hidden; scroll-snap-align: start; background: var(--fill); }
+.photo-tile :deep(.thumb) { width: 100%; height: 100%; border-radius: 0; }
+.photo-tile :deep(img) { width: 100%; height: 100%; object-fit: cover; }
+.photo-caption { position: absolute; inset: auto 0 0; display: flex; flex-direction: column; padding: 28px 12px 12px; background: linear-gradient(to top, rgba(0, 0, 0, .55), transparent); color: #fff; }
+.photo-caption strong { overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.photo-caption small { font-size: 12px; opacity: .85; }
+
+.cell-weather { flex: none; color: var(--text-3); font-size: 13px; }
+.unknown-link { display: inline-block; margin-top: 12px; color: var(--text-3); }
+
+.empty { display: grid; justify-items: center; gap: 10px; padding: 36px 24px 24px; text-align: center; }
+.empty-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 22px; background: var(--primary-soft); color: var(--primary); }
+.empty h2 { margin: 8px 0 0; font-size: 20px; }
+.empty p { margin: 0 0 12px; color: var(--text-2); font-size: 15px; }
+</style>
