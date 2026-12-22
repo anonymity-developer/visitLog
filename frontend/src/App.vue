@@ -17,6 +17,8 @@ function onUserChange(event: Event) {
       <nav class="nav" aria-label="주요 화면">
         <RouterLink to="/" class="nav-link" exact-active-class="is-active">기록장</RouterLink>
         <RouterLink to="/timeline" class="nav-link" active-class="is-active">타임라인</RouterLink>
+        <RouterLink to="/journal" class="nav-link" active-class="is-active"
+          :class="{ 'is-active': $route.name === 'day' }">일기</RouterLink>
         <RouterLink to="/map" class="nav-link" active-class="is-active">지도</RouterLink>
       </nav>
       <RouterLink to="/upload" class="button button-primary header-upload">사진 올리기</RouterLink>

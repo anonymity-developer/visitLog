@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.Inputs;
+import com.visitlog.api.common.PageQuery;
 
 @Service
 public class DayJournalService {
@@ -47,24 +48,59 @@ public class DayJournalService {
         return date;
     }
 
-    List<Journal> list(long userId, String from, String to) {
+    private record DateRange(LocalDate from, LocalDate to) {
+    }
+
+    private DateRange range(String from, String to) {
         LocalDate first = from == null ? null : parseDay(from);
         LocalDate last = to == null ? null : parseDay(to);
         if (first != null && last != null && first.isAfter(last)) {
             throw ApiException.validation("from은 to보다 늦을 수 없습니다.");
         }
+        return new DateRange(first, last);
+    }
+
+    List<Journal> list(long userId, String from, String to) {
+        DateRange range = range(from, to);
         StringBuilder sql = new StringBuilder(SELECT);
         Map<String, Object> params = new HashMap<>();
         params.put("user", userId);
-        if (first != null) {
-            sql.append(" AND local_date >= :from");
-            params.put("from", first);
-        }
-        if (last != null) {
-            sql.append(" AND local_date <= :to");
-            params.put("to", last);
-        }
+        appendRange(sql, params, range);
         return jdbc.sql(sql.append(" ORDER BY local_date").toString()).params(params).query(Journal::map).list();
+    }
+
+    PageQuery.Page<Journal> page(long userId, PageQuery page, String cursor, String from, String to) {
+        DateRange range = range(from, to);
+        String scope = "journals|" + userId + "|" + range.from() + "|" + range.to();
+        String key = page.key(cursor, scope);
+        StringBuilder sql = new StringBuilder(SELECT);
+        Map<String, Object> params = new HashMap<>();
+        params.put("user", userId);
+        params.put("limit", page.limit() + 1);
+        appendRange(sql, params, range);
+        if (key != null) {
+            if (!key.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+                throw PageQuery.invalidCursor();
+            }
+            sql.append(" AND local_date").append(page.comparison()).append(":cursorDate");
+            params.put("cursorDate", parseDay(key));
+        }
+        sql.append(" ORDER BY local_date").append(page.direction()).append(" LIMIT :limit");
+        List<Journal> rows = jdbc.sql(sql.toString()).params(params).query(Journal::map).list();
+        boolean hasMore = rows.size() > page.limit();
+        List<Journal> items = hasMore ? rows.subList(0, page.limit()) : rows;
+        return new PageQuery.Page<>(items, hasMore ? page.cursor(scope, items.getLast().localDate()) : null);
+    }
+
+    private static void appendRange(StringBuilder sql, Map<String, Object> params, DateRange range) {
+        if (range.from() != null) {
+            sql.append(" AND local_date >= :from");
+            params.put("from", range.from());
+        }
+        if (range.to() != null) {
+            sql.append(" AND local_date <= :to");
+            params.put("to", range.to());
+        }
     }
 
     Journal get(long userId, LocalDate day) {

@@ -27,6 +27,13 @@ export function listJournals(query: { from?: string; to?: string }, signal?: Abo
   return apiRequest<Journal[]>('GET', '/journals', { query, signal })
 }
 
+export function listJournalPage(
+  query: { order: 'newest' | 'oldest'; cursor: string | null; limit: number },
+  signal?: AbortSignal,
+) {
+  return apiRequest<{ items: Journal[]; nextCursor: string | null }>('GET', '/journals/page', { query, signal })
+}
+
 export async function getJournal(date: string, signal?: AbortSignal) {
   try {
     return await apiRequest<Journal>('GET', `/journals/${date}`, { signal })

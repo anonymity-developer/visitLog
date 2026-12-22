@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { RouterLink, onBeforeRouteUpdate } from 'vue-router'
+import { RouterLink, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
 import { deleteJournal, getJournal, MOODS, saveJournal, type Journal, type Mood } from '../api/journals'
 import { listVisits } from '../api/visits'
-import PhotoThumb from '../components/PhotoThumb.vue'
+import DayPhotoCarousel from '../components/DayPhotoCarousel.vue'
 import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
-import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
+import { formatLocalDate } from '../composables/useDateFilter'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useVisitWeather, type VisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
 
 const props = defineProps<{ localDate: string }>()
+const router = useRouter()
+const selectedDate = ref(props.localDate)
 const journal = ref<Journal | null>(null)
 const visits = ref<Visit[]>([])
 const locatedVisits = computed(() => visits.value.filter(({ place }) => place?.latitude != null && place.longitude != null))
@@ -121,23 +123,42 @@ function windowConfirmReload() {
   return window.confirm('최신 일기를 불러오면 현재 작성 중인 내용이 사라져요. 다시 불러올까요?')
 }
 
+async function openDate() {
+  if (!selectedDate.value || selectedDate.value === props.localDate) return
+  const failure = await router.push({ name: 'day', params: { localDate: selectedDate.value } })
+  if (failure) selectedDate.value = props.localDate
+}
+
 const leaveMessage = '저장하지 않은 일기 내용이 있어요. 화면을 이동할까요?'
 useLeaveGuard(() => dirty.value, leaveMessage)
 onBeforeRouteUpdate(() => !dirty.value || window.confirm(leaveMessage))
-watch(() => props.localDate, load, { immediate: true })
+watch(() => props.localDate, (date) => {
+  selectedDate.value = date
+  void load()
+}, { immediate: true })
 onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
   <section class="page-head">
-    <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 하루 기록</p>
-    <h1>{{ formatLocalDate(localDate) }}</h1>
+    <p class="crumb"><RouterLink :to="{ name: 'journals' }">하루 일기</RouterLink> / {{ localDate }}</p>
+    <div class="day-heading">
+      <h1>{{ formatLocalDate(localDate) }}</h1>
+      <form class="day-date" @submit.prevent="openDate">
+        <label for="day-date">일기 날짜</label>
+        <input id="day-date" v-model="selectedDate" type="date" min="1000-01-01" max="9999-12-31" required />
+        <button type="submit" class="button button-small" :disabled="!selectedDate || selectedDate === localDate || busy !== null">
+          날짜 열기
+        </button>
+      </form>
+    </div>
   </section>
 
   <StateMessage v-if="state === 'loading'" kind="loading" title="하루 기록을 불러오는 중이에요" />
   <StateMessage v-else-if="state === 'error'" kind="error" title="하루 기록을 불러오지 못했어요" :description="failure" @retry="load" />
 
   <div v-else class="day-layout">
+    <DayPhotoCarousel :visits="visits" />
     <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
       <h2 class="panel-title">하루 일기</h2>
       <section class="journal-weather" aria-labelledby="journal-weather-title">
@@ -194,28 +215,15 @@ onBeforeUnmount(() => controller?.abort())
       </div>
     </form>
 
-    <section class="panel">
-      <h2 class="panel-title">이 날 방문</h2>
-      <p v-if="visits.length === 0" class="muted">아직 확정한 방문이 없어요.</p>
-      <ul v-else class="visit-list">
-        <li v-for="visit in visits" :key="visit.id">
-          <RouterLink :to="`/visits/${visit.id}`" class="visit-card">
-            <div class="visit-card-body">
-              <span class="visit-time">{{ formatLocalTime(visit.localTime) }}</span>
-              <strong class="visit-place">{{ visit.place?.name ?? '장소 미정' }}</strong>
-              <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
-              <span v-if="visit.rating" class="muted small">내 별점 ★ {{ visit.rating }} / 5</span>
-            </div>
-            <PhotoThumb v-if="visit.photos[0]" :url="visit.photos[0].thumbnailUrl" :alt="visit.photos[0].fileName" size="sm" />
-          </RouterLink>
-        </li>
-      </ul>
-    </section>
   </div>
 </template>
 
 <style scoped>
 .day-layout { display: grid; gap: 1rem; align-items: start; }
+.day-layout > * { min-width: 0; margin-bottom: 0; }
+.day-heading, .day-date { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; }
+.day-heading { justify-content: space-between; }
+.day-date input { padding: .45rem; }
 .journal-weather { margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
 .journal-weather h3 { margin: 0 0 0.35rem; font-size: 1rem; }
 .journal-weather p { margin: 0; }
@@ -231,5 +239,5 @@ onBeforeUnmount(() => controller?.abort())
 .mood-choice > span { display: inline-flex; align-items: center; gap: .3rem; min-height: 44px; padding: .35rem .6rem; border: 1px solid #c5b9ae; border-radius: 999px; cursor: pointer; }
 .mood-choice input:checked + span { border-color: #a75520; background: #fde9d1; color: #733519; }
 .mood-choice input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
-@media (min-width: 780px) { .day-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+@media (min-width: 780px) { .day-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
 </style>

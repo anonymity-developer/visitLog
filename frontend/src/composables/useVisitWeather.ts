@@ -10,9 +10,10 @@ export interface VisitWeather {
   areaKey: string
 }
 
-export function useVisitWeather(visitIds: WatchSource<number[]>) {
+export function useVisitWeather(visitIds: WatchSource<number[]>, options: { appendOnly?: boolean } = {}) {
   const weather = ref<Record<number, VisitWeather>>({})
-  watch(visitIds, async (ids, _, invalidate) => {
+  const checked = new Set<number>()
+  watch(visitIds, async (ids, previous, invalidate) => {
     const controller = new AbortController()
     let poll: number | undefined
     const { signal } = controller
@@ -20,24 +21,31 @@ export function useVisitWeather(visitIds: WatchSource<number[]>) {
       controller.abort()
       window.clearTimeout(poll)
     })
-    weather.value = {}
+    const appending = options.appendOnly && previous && ids.length > previous.length
+      && previous.every((id, index) => ids[index] === id)
+    if (!appending) {
+      checked.clear()
+      weather.value = {}
+    }
     async function load(requested: number[]) {
       for (let start = 0; start < requested.length; start += 50) {
+        const batch = requested.slice(start, start + 50)
         const list = await apiRequest<Record<number, VisitWeather>>('GET', '/visits/weather', {
-          query: { visitIds: requested.slice(start, start + 50).join(',') },
+          query: { visitIds: batch.join(',') },
           signal,
         })
         if (signal.aborted) return
         weather.value = { ...weather.value, ...list }
+        for (const id of batch) checked.add(id)
       }
     }
-    function schedule(remaining: number) {
-      const missing = ids.filter((id) => !weather.value[id]).slice(0, 50)
+    function schedule(requested: number[], remaining: number) {
+      const missing = requested.filter((id) => !weather.value[id]).slice(0, 50)
       if (remaining === 0 || !missing.length || signal.aborted) return
       poll = window.setTimeout(async () => {
         try {
           await load(missing)
-          schedule(remaining - 1)
+          schedule(requested, remaining - 1)
         } catch {
           // The visit remains usable when a weather lookup is unavailable.
         }
@@ -45,10 +53,14 @@ export function useVisitWeather(visitIds: WatchSource<number[]>) {
     }
     if (!ids.length) return
     try {
-      await load(ids)
+      const requested = ids.filter((id) => !checked.has(id))
+      await load(requested)
       if (signal.aborted || ids.every((id) => weather.value[id])) return
       const { weatherLookup } = await apiRequest<{ weatherLookup: boolean }>('GET', '/visits/weather/capabilities', { signal })
-      if (weatherLookup) schedule(4)
+      if (weatherLookup) {
+        // Give newly appended visits first turn without abandoning older pending lookups.
+        schedule([...new Set([...requested, ...ids])], 4)
+      }
     } catch {
       // The visit remains usable when a weather lookup is unavailable.
     }
