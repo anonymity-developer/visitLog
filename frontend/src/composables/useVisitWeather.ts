@@ -7,6 +7,7 @@ export interface VisitWeather {
   highC: number
   timeZone: string
   provisional: boolean
+  areaKey: string
 }
 
 export function useVisitWeather(visitIds: WatchSource<number[]>) {
