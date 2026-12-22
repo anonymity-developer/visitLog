@@ -105,7 +105,7 @@ function showDayOnMap(date: string) {
       :key="group.date ?? 'undated'"
       class="day"
     >
-      <header class="day-header">
+      <header class="group-header">
         <h2 class="tnum">{{ formatDayHeading(group.date) }}</h2>
         <!-- Several days: open one day. One day: its map (the journal card sits below the list). -->
         <button v-if="group.date && singleDay" type="button" class="day-action" @click="showDayOnMap(group.date)">
@@ -175,8 +175,6 @@ function showDayOnMap(date: string) {
 
 .days { margin: 0; padding: 0; list-style: none; }
 .day { margin-top: 4px; }
-.day-header { position: sticky; top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px)); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 2px 10px; background: var(--bg); }
-.day-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
 .day-action { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--card); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
 
 .cell-extra { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--text-3); font-size: 12px; }
