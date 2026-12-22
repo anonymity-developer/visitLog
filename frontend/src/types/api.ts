@@ -87,6 +87,7 @@ export interface MapPinVisit {
   localDate: string | null // null: visit date unknown
   localTime: string | null
   coverThumbnailUrl: string | null
+  rating: number | null // the owner's own 1-5 rating
 }
 
 export interface MapPin {

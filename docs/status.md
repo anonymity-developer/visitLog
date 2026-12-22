@@ -1,6 +1,6 @@
 # 진행 현황과 다음 단계
 
-최종 갱신 2026-12-21. 기록장 개선 작업은 [PR #9](https://github.com/anonymity-developer/visitLog/pull/9)의 `feat/visitlog-experience` 브랜치에서 진행했다.
+최종 갱신 2026-12-22. 기록장 개선 작업은 [PR #9](https://github.com/anonymity-developer/visitLog/pull/9)의 `feat/visitlog-experience` 브랜치에서 진행했다.
 
 ## 기록장 개선
 
@@ -8,6 +8,30 @@
 - 카카오에서 가게 이름·주소·촬영 위치 주변을 검색하고 결과를 확인할 수 있다. 사용자가 입력한 장소명과 선택한 좌표로 방문을 저장한다.
 - 방문마다 내 별점과 소감을 선택 입력하고, 하루 일기에 감정을 기록한다. Open-Meteo 날씨 조회, 사진 단서를 이용한 검색 제안, Google Places 외부 평점은 설정에 따라 활성화한다. [선택 연동 설정](../README.md#선택-연동)
 - 카카오·OpenAI·Google Places는 제공처 키 설정 후 공개용 샘플로 실호출을 검증한다. 키워드로 내 방문을 검색하는 기능, 추억 다시 보기, 월간 돌아보기는 후속 기능이다. [검증 결과](evaluation.md#기록장-개선-검증)
+
+## 카카오맵 표시
+
+`feat/kakao-map` 브랜치. 지도 화면(`MapView`)과 위치 선택(`LocationPicker`)을 `frontend/src/components/map/` 어댑터로 옮기고, `VISITLOG_KAKAO_MAP_JS_KEY`가 있으면 Kakao Maps JavaScript SDK로 그린다. 키가 없거나 SDK가 8초 안에 로드되지 않으면(미등록 도메인, 오프라인) Leaflet + OSM으로 대체한다. 핀 개수·선택 표시, 장소명은 속성으로만 넣는 규칙, 날짜 필터 공유는 그대로다.
+
+| 항목 | 결과 |
+| --- | --- |
+| 프런트 `npm ci && npm run build` (vue-tsc 포함) | 통과 |
+| 키 없는 Leaflet 대체 경로 브라우저 확인 | 미실행 |
+| Compose 기동 + 실제 JavaScript 키 SDK 응답 | 통과. `localhost:5173` Referer로 SDK 200, 미등록 `127.0.0.1:5173`은 401 `domain mismatched`. Vite 개발 서버가 키를 `/@vite/env` 전역으로 주입함 |
+| 브라우저에서 카카오맵 핀·선택·위치 클릭 확인 | 미실행 |
+
+지도 화면에 위치 검색(장소명·주소, 결과 목록에서 골라 이동)과 장소별 **내 별점 평균**, 카카오맵 장소 페이지 링크를 추가했다. `GET /visits/map`의 방문에 `rating`, 장소에 `providerUrl`이 붙는다. 외부(Google) 평점은 Google 약관상 비 Google 지도에 표시할 수 없고 카카오 로컬 API는 평점을 주지 않아 지도에 넣지 않았다.
+
+| 항목 | 결과 |
+| --- | --- |
+| 백엔드 H2 테스트 (Java 21 Maven 컨테이너) | 통과. 91개, 실패 0. 지도 핀 별점·소유자 분리 테스트 추가 |
+| MySQL `*IT` (`./mvnw verify`) | 미실행 |
+| 프런트 `npm run build` | 통과 |
+| Compose에서 지도 위치 검색 API | REST 키 미설정이라 `PLACE_SEARCH_DISABLED` 응답까지만 확인. 실제 검색 결과는 미실행 |
+| 브라우저에서 위치 검색·별점·링크 확인 | 미실행 |
+| 장소 검색 선택 시 기본 핀·좌표 누락 | 수정. 초안 사진 GPS가 있으면 기본 핀으로 찍고 클릭으로 옮길 수 있음. 카카오 안내에 따라 검색 결과 좌표·이름은 미리 채우지 않음. 같은 카카오 장소를 다시 연결하면 비어 있던 좌표만 채움(`PlaceSearchTest`), H2 95개 통과 |
+| 한글 입력 중 엔터 | 수정. 조합 중 엔터로 검색·저장이 실행돼 글자가 사라지거나 폼이 닫히던 문제. 검색 중 입력칸을 잠그지 않음 |
+| 잘못된 REST 키 처리 | 수정. 키에 비 ASCII 문자가 섞이면 요청마다 `INTERNAL_ERROR`가 나고 예외 메시지로 키 전체가 로그에 남았다. 이제 기동 시 검색을 끄고 키 없이 경고만 남긴다. `KakaoPlaceClientKeyTest` 추가, H2 94개 통과 |
 
 ## 현재 상태
 
@@ -41,7 +65,7 @@
 결정:
 - 인증은 `X-User-Id` 헤더 스텁(데모 사용자 1, 2). 썸네일 `<img>`만 `?u=` 허용. 실제 로그인 도입 시 해석기만 교체.
 - 사진은 `visitlog.storage.dir`(로컬 `.data/photos`, Compose는 `photo-data` 볼륨)에 `{userId}/{uuid}`로 저장. 썸네일은 긴 변 480px JPEG 재인코딩으로 EXIF 제거.
-- 지도는 키가 필요 없는 Leaflet + OpenStreetMap 타일. 타일 요청에 보고 있는 지역이 OSM 서버로 전송된다. 카카오 지도로 바꿀지는 2단계에서 장소 API와 함께 결정.
+- 지도는 키가 필요 없는 Leaflet + OpenStreetMap 타일. 타일 요청에 보고 있는 지역이 OSM 서버로 전송된다. (이후 카카오맵 표시를 추가하고 Leaflet은 키가 없을 때의 대체로 남김. 위 "카카오맵 표시" 참고)
 - 기본 테스트 DB는 H2(MODE=MySQL)이고 `./mvnw test`·`package`는 Docker 없이 돈다. MySQL 8.4가 필요한 테스트는 이름을 `*IT`로 두고 `./mvnw verify`에서만 Testcontainers로 돌린다. 백엔드 이미지 빌드(`mvn package`) 안에는 Docker가 없기 때문이다.
 
 검증 결과:

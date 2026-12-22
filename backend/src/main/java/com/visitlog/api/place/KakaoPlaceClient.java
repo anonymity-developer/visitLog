@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -18,6 +20,7 @@ import com.visitlog.api.common.ApiException;
 
 @Component
 public class KakaoPlaceClient {
+    private static final Logger log = LoggerFactory.getLogger(KakaoPlaceClient.class);
     private final RestClient client;
     private final boolean enabled;
 
@@ -26,9 +29,16 @@ public class KakaoPlaceClient {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(4));
-        enabled = !key.isBlank();
-        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
-                .defaultHeader("Authorization", "KakaoAK " + key.strip()).build();
+        String trimmed = key.strip();
+        // A stray character (e.g. from an IME) would make the HTTP client throw with the full header
+        // value in the message, which ends up in error logs. Reject it up front without echoing the key.
+        boolean wellFormed = trimmed.matches("[!-~]+"); // printable ASCII, no spaces
+        if (!trimmed.isEmpty() && !wellFormed) {
+            log.warn("Kakao REST API key contains characters outside printable ASCII; place search is disabled.");
+        }
+        enabled = wellFormed;
+        var builder = RestClient.builder().baseUrl(baseUrl).requestFactory(factory);
+        client = (enabled ? builder.defaultHeader("Authorization", "KakaoAK " + trimmed) : builder).build();
     }
 
     public boolean enabled() {

@@ -23,9 +23,14 @@ public record PlaceDto(long id, String name, Double latitude, Double longitude, 
     }
 
     static PlaceDto mapLinked(ResultSet rs) throws SQLException {
-        PlaceDto place = map(rs, "");
-        String url = "KAKAO".equals(rs.getString("provider"))
-                ? KakaoPlaceClient.providerUrl(rs.getString("provider_place_id")) : null;
+        return mapLinked(rs, "");
+    }
+
+    /** Like {@link #map} plus {@code <prefix>provider, <prefix>provider_place_id} for the provider page link. */
+    public static PlaceDto mapLinked(ResultSet rs, String prefix) throws SQLException {
+        PlaceDto place = map(rs, prefix);
+        String url = "KAKAO".equals(rs.getString(prefix + "provider"))
+                ? KakaoPlaceClient.providerUrl(rs.getString(prefix + "provider_place_id")) : null;
         return new PlaceDto(place.id(), place.name(), place.latitude(), place.longitude(), url);
     }
 }

@@ -6,6 +6,7 @@ import com.visitlog.api.place.PlaceDto;
 
 public record MapPinDto(PlaceDto place, int visitCount, List<MapPinVisitDto> visits) {
 
-    public record MapPinVisitDto(long id, String localDate, String localTime, String coverThumbnailUrl) {
+    public record MapPinVisitDto(long id, String localDate, String localTime, String coverThumbnailUrl,
+                                 Integer rating) {
     }
 }

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import * as L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { createTileLayer, DEFAULT_CENTER, DEFAULT_ZOOM } from './leaflet'
+import { createMap, DEFAULT_CENTER, DEFAULT_ZOOM, type MapHandle } from './map'
 
 const props = defineProps<{
   latitude: number | null
@@ -13,56 +11,49 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [latitude: number | null, longitude: number | null] }>()
 
 const container = ref<HTMLDivElement | null>(null)
-let map: L.Map | null = null
-let marker: L.CircleMarker | null = null
-let previewMarker: L.CircleMarker | null = null
+let map: MapHandle | null = null
+let unmounted = false
 
 function syncMarker() {
   if (!map) return
-  if (props.latitude === null || props.longitude === null) {
-    marker?.remove()
-    marker = null
-    return
-  }
-  const position = L.latLng(props.latitude, props.longitude)
-  if (marker) marker.setLatLng(position)
-  else marker = L.circleMarker(position, { radius: 9, color: '#1f5a3a', weight: 3, fillColor: '#3f8d5d', fillOpacity: 0.85 }).addTo(map)
+  map.setPoint(props.latitude === null || props.longitude === null
+    ? null
+    : { latitude: props.latitude, longitude: props.longitude })
 }
 
 function showPreview() {
   if (!map) return
-  previewMarker?.remove()
-  previewMarker = null
-  if (!props.preview) return
-  const position = L.latLng(props.preview.latitude, props.preview.longitude)
-  previewMarker = L.circleMarker(position, { radius: 10, color: '#634098', dashArray: '3 3', fill: false,
-    interactive: false }).addTo(map)
-  map.setView(position, 15)
+  map.setRing(props.preview ?? null)
+  if (props.preview) map.setView(props.preview, 15)
 }
 
 onMounted(async () => {
   if (!container.value) return
-  map = L.map(container.value, { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM })
-  createTileLayer().addTo(map)
-  map.on('click', (event: L.LeafletMouseEvent) => {
-    const { lat, lng } = event.latlng.wrap()
-    emit('change', Number(lat.toFixed(6)), Number(lng.toFixed(6)))
+  const created = await createMap(container.value, { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, cursor: 'crosshair' })
+  if (unmounted) {
+    created.destroy()
+    return
+  }
+  map = created
+  map.onClick(({ latitude, longitude }) => {
+    emit('change', Number(latitude.toFixed(6)), Number(longitude.toFixed(6)))
   })
   syncMarker()
-  if (props.latitude !== null && props.longitude !== null) map.setView([props.latitude, props.longitude], 15)
+  if (props.latitude !== null && props.longitude !== null) {
+    map.setView({ latitude: props.latitude, longitude: props.longitude }, 15)
+  }
   showPreview()
   await nextTick()
-  map.invalidateSize()
+  map?.relayout()
 })
 
 watch(() => [props.latitude, props.longitude], syncMarker)
 watch(() => props.preview, showPreview)
 
 onBeforeUnmount(() => {
-  map?.remove()
+  unmounted = true
+  map?.destroy()
   map = null
-  marker = null
-  previewMarker = null
 })
 </script>
 

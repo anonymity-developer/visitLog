@@ -68,7 +68,7 @@ Grouping   { kind: "AUTO"|"REVIEW", reviewReason: "NO_GPS"|"NO_TIME"|null, gapLi
              firstTakenAt|null, lastTakenAt|null, longestGapMinutes|null, radiusMeters|null, edited }
 Visit      { id, version, localDate|null, localTime|null, place: Place|null, companion|null, note|null,
              photos: Photo[], sourceDraftId }
-MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|null, coverThumbnailUrl|null }] }
+MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localDate|null, localTime|null, coverThumbnailUrl|null, rating|null }] }
 ```
 
 ### 엔드포인트
@@ -163,7 +163,7 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 ### 장소 검색과 확정
 
 - `GET /api/v1/places/search`는 `mode=keyword|address|nearby`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center}`다. 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
-- `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 재사용한다. 카카오 장소 ID를 저장하고 `providerUrl`을 생성한다. 검색 결과의 상호·카테고리·주소·좌표는 응답을 표시하는 동안에만 쓴다. 사용자가 입력한 장소명과 직접 선택한 핀 또는 소유 사진의 GPS를 기록에 저장한다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
+- `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 재사용하며, 기존 장소에 좌표가 비어 있을 때만 이번 요청의 좌표로 채운다(저장된 이름·좌표는 바꾸지 않는다). 카카오 장소 ID를 저장하고 `providerUrl`을 생성한다. 검색 결과의 상호·카테고리·주소·좌표는 응답을 표시하는 동안에만 쓴다. 사용자가 입력한 장소명과 직접 선택한 핀 또는 소유 사진의 GPS를 기록에 저장한다. 화면은 검색 결과를 고를 때 초안 사진의 GPS(`center`)가 있으면 그것을 기본 핀으로 찍고, 검색 결과의 이름·좌표로는 입력을 미리 채우지 않는다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
 - 키 미설정 `503 PLACE_SEARCH_DISABLED`, 공급자 요청 제한 `429 PLACE_RATE_LIMITED`, 조회 실패 `502 PLACE_SEARCH_UNAVAILABLE`, 선택한 결과 변경 `409 PLACE_RESULT_CHANGED`에서 직접 장소 등록을 사용할 수 있다.
 
 ### 내 별점과 하루 일기
@@ -183,4 +183,4 @@ MapPin     { place: Place, visitCount, visits: [{ id, localDate|null, localTime|
 
 - `GET /api/v1/analysis/capabilities`는 `{imageHints}`를 돌려준다. 켜져 있으면 신규 업로드 요청에서 `imageAnalysis=true`를 보낼 수 있다. 기본은 false다. 파일 배열과 이미지 분석 동의가 모두 같아야 기존 멱등 키에 대한 재전송이다. 기존 배치는 동의하지 않은 상태에서 시작한다.
 - 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
-- `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다.
+- `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다. 지도 화면은 `GET /visits/map`의 방문별 `rating`(내 별점)으로 장소별 평균을 보여 주고, 카카오에서 가져온 장소는 `place.providerUrl`로 카카오맵 장소 페이지를 연결한다. 지도 화면의 위치 검색은 `GET /places/search`(`mode=keyword|address`, `draftId` 없음)를 지도 이동에만 쓰고 장소를 저장하지 않는다.

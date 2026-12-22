@@ -43,6 +43,16 @@ public class PlaceService {
         try {
             return insert(user, request, providerPlaceId);
         } catch (DuplicateKeyException race) {
+            // Already linked: keep its name and any coordinates, but fill coordinates that were never set.
+            BigDecimal[] coordinates = coordinates(request);
+            if (coordinates[0] != null) {
+                jdbc.sql("""
+                        UPDATE place SET latitude = :lat, longitude = :lng
+                        WHERE user_id = :u AND provider = 'KAKAO' AND provider_place_id = :providerId
+                          AND latitude IS NULL AND longitude IS NULL
+                        """).param("lat", coordinates[0], Types.DECIMAL).param("lng", coordinates[1], Types.DECIMAL)
+                        .param("u", user.id()).param("providerId", providerPlaceId).update();
+            }
             return jdbc.sql("""
                     SELECT id, name, latitude, longitude, provider, provider_place_id FROM place
                     WHERE user_id = :u AND provider = 'KAKAO' AND provider_place_id = :providerId
@@ -59,23 +69,9 @@ public class PlaceService {
         if (name == null) {
             throw ApiException.validation("name은 1~100자여야 합니다.");
         }
-        Double lat = request.latitude();
-        Double lng = request.longitude();
-        if ((lat == null) != (lng == null)) {
-            throw ApiException.validation("latitude와 longitude는 둘 다 있거나 둘 다 비어 있어야 합니다.");
-        }
-        BigDecimal latValue = null;
-        BigDecimal lngValue = null;
-        if (lat != null) {
-            if (!Double.isFinite(lat) || lat < -90 || lat > 90) {
-                throw ApiException.validation("latitude는 -90~90 범위여야 합니다.");
-            }
-            if (!Double.isFinite(lng) || lng < -180 || lng > 180) {
-                throw ApiException.validation("longitude는 -180~180 범위여야 합니다.");
-            }
-            latValue = BigDecimal.valueOf(lat).setScale(6, RoundingMode.HALF_UP);
-            lngValue = BigDecimal.valueOf(lng).setScale(6, RoundingMode.HALF_UP);
-        }
+        BigDecimal[] coordinates = coordinates(request);
+        BigDecimal latValue = coordinates[0];
+        BigDecimal lngValue = coordinates[1];
         long id = Db.insert(jdbc.sql("""
                         INSERT INTO place (user_id, name, latitude, longitude, provider, provider_place_id, created_at)
                         VALUES (:u, :name, :lat, :lng, :provider, :providerId, :now)
@@ -90,6 +86,29 @@ public class PlaceService {
         return new PlaceDto(id, name,
                 latValue == null ? null : latValue.doubleValue(),
                 lngValue == null ? null : lngValue.doubleValue(), KakaoPlaceClient.providerUrl(providerPlaceId));
+    }
+
+    /** Validated {latitude, longitude} rounded to 6 places, or {null, null}. */
+    private static BigDecimal[] coordinates(CreatePlaceRequest request) {
+        if (request == null) {
+            throw ApiException.validation("요청 본문이 필요합니다.");
+        }
+        Double lat = request.latitude();
+        Double lng = request.longitude();
+        if ((lat == null) != (lng == null)) {
+            throw ApiException.validation("latitude와 longitude는 둘 다 있거나 둘 다 비어 있어야 합니다.");
+        }
+        if (lat == null) {
+            return new BigDecimal[] {null, null};
+        }
+        if (!Double.isFinite(lat) || lat < -90 || lat > 90) {
+            throw ApiException.validation("latitude는 -90~90 범위여야 합니다.");
+        }
+        if (!Double.isFinite(lng) || lng < -180 || lng > 180) {
+            throw ApiException.validation("longitude는 -180~180 범위여야 합니다.");
+        }
+        return new BigDecimal[] {BigDecimal.valueOf(lat).setScale(6, RoundingMode.HALF_UP),
+                BigDecimal.valueOf(lng).setScale(6, RoundingMode.HALF_UP)};
     }
 
     /** Throws 404 unless the place exists and belongs to the user. */

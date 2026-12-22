@@ -74,6 +74,7 @@ services:
     build: ./frontend
     environment:
       VISITLOG_BACKEND_URL: http://backend:8080
+      VISITLOG_KAKAO_MAP_JS_KEY: ${VISITLOG_KAKAO_MAP_JS_KEY:-}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
