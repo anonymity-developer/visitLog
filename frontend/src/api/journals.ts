@@ -1,11 +1,11 @@
 import { apiRequest, isApiError } from './client'
 
 export const MOODS = [
-  { value: 'JOYFUL', icon: '☺️', label: '즐거움' },
-  { value: 'CALM', icon: '🌿', label: '편안함' },
-  { value: 'EXCITED', icon: '✨', label: '설렘' },
+  { value: 'JOYFUL', icon: '😊', label: '즐거움' },
+  { value: 'CALM', icon: '😌', label: '편안함' },
+  { value: 'EXCITED', icon: '🤩', label: '설렘' },
   { value: 'NEUTRAL', icon: '😐', label: '보통' },
-  { value: 'DISAPPOINTED', icon: '😔', label: '아쉬움' },
+  { value: 'DISAPPOINTED', icon: '😞', label: '아쉬움' },
   { value: 'TIRED', icon: '😴', label: '피곤함' },
 ] as const
 

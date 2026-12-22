@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { apiRequest } from '../api/client'
 import { getUploadBatch } from '../api/uploads'
+import HomeHero from '../components/HomeHero.vue'
+import MoodCalendar from '../components/MoodCalendar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
@@ -89,26 +91,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="journal-intro" aria-labelledby="journal-title">
-    <div>
-      <h1 id="journal-title">나의 방문 기록장</h1>
-      <p>사진으로 다시 꺼내 보는 그날의 장소와 순간.</p>
-    </div>
-    <RouterLink to="/upload" class="button button-primary">사진 올리기 <span aria-hidden="true">↗</span></RouterLink>
-  </section>
-
-  <RouterLink v-if="pending" :to="`/uploads/${pending.batchId}`" class="journal-pending">
-    <span>
-      <strong v-if="pending.status === 'FAILED'">다시 확인할 사진이 있어요</strong>
-      <strong v-else-if="pending.status === 'READY'">확인할 방문 초안이 있어요</strong>
-      <strong v-else>사진을 분석하고 있어요</strong>
-      <small v-if="pending.status === 'READY'">미확정 초안 {{ pending.openDraftCount }}개</small>
-      <small v-else-if="pending.status !== 'FAILED'">{{ pending.processedPhotoCount }} / {{ pending.photoCount }}장</small>
-    </span>
-    <span aria-hidden="true">→</span>
-  </RouterLink>
-
-  <section aria-labelledby="recent-visit-title">
+  <HomeHero>
     <header class="journal-section-head">
       <h2 id="recent-visit-title">최근 기록</h2>
       <div v-if="visits.length > 1" class="journal-controls">
@@ -116,6 +99,17 @@ onBeforeUnmount(() => {
         <button type="button" class="button" aria-label="다음 기록" :disabled="atEnd" @click="move(1)">→</button>
       </div>
     </header>
+
+    <RouterLink v-if="pending" :to="`/uploads/${pending.batchId}`" class="journal-pending">
+      <span>
+        <strong v-if="pending.status === 'FAILED'">다시 확인할 사진이 있어요</strong>
+        <strong v-else-if="pending.status === 'READY'">확인할 방문 초안이 있어요</strong>
+        <strong v-else>사진을 분석하고 있어요</strong>
+        <small v-if="pending.status === 'READY'">미확정 초안 {{ pending.openDraftCount }}개</small>
+        <small v-else-if="pending.status !== 'FAILED'">{{ pending.processedPhotoCount }} / {{ pending.photoCount }}장</small>
+      </span>
+      <span aria-hidden="true">→</span>
+    </RouterLink>
 
     <StateMessage v-if="status === 'loading'" kind="loading" title="최근 기록을 불러오는 중이에요" />
     <StateMessage v-else-if="status === 'error'" kind="error" title="최근 기록을 불러오지 못했어요" @retry="loadVisits" />
@@ -130,7 +124,7 @@ onBeforeUnmount(() => {
       v-show="visits.length"
       ref="track"
       class="journal-track"
-      aria-label="최근 방문 캐러셀"
+      aria-labelledby="recent-visit-title"
       role="region"
       :tabindex="visits.length > 1 ? 0 : undefined"
       @scroll.passive="updateControls"
@@ -153,5 +147,7 @@ onBeforeUnmount(() => {
       <RouterLink to="/timeline">전체 기록 보기 →</RouterLink>
       <RouterLink to="/timeline?unknown=1#unknown-visits">날짜 미상 기록</RouterLink>
     </div>
-  </section>
+  </HomeHero>
+
+  <MoodCalendar />
 </template>

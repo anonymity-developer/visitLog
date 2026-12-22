@@ -28,9 +28,15 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: calc(var(--header-h, 4.5rem) + 0.75rem);
+}
+
 body {
   margin: 0;
   min-width: 320px;
+  /* Full-bleed hero backgrounds use 100vw, which includes the scrollbar on Windows. */
+  overflow-x: clip;
 }
 
 a {
@@ -85,13 +91,41 @@ img {
   padding-bottom: 2rem;
 }
 
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--page) 94%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.site-header.is-hidden {
+  pointer-events: none;
+}
+
+.site-header:focus-within {
+  opacity: 1 !important;
+  pointer-events: auto;
+}
+
+.app--home .site-header {
+  position: fixed;
+  inset: 0 0 auto;
+}
+
+.app--home .main {
+  padding-top: 0;
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
-  padding-block: 1rem;
-  border-bottom: 1px solid var(--line);
+  width: min(100% - 1.75rem, 66rem);
+  margin-inline: auto;
+  padding-block: 0.875rem;
 }
 
 .wordmark {
@@ -112,36 +146,9 @@ img {
   color: #b14e32;
 }
 
-.journal-intro {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1rem;
-  padding-block: clamp(1.75rem, 5vw, 4.25rem) clamp(1.5rem, 4vw, 2.75rem);
-  border-bottom: 1px solid var(--line);
-}
-
-.journal-intro h1 {
-  margin: 0;
-  font-family: Georgia, "Batang", serif;
-  font-size: clamp(2.25rem, 6vw, 4.375rem);
-  line-height: 1.15;
-  letter-spacing: -0.075em;
-  color: var(--brand-strong);
-}
-
-.journal-intro p {
-  margin: 0.85rem 0 0;
-  color: var(--ink-soft);
-}
-
-.journal-intro .button {
-  gap: 0.75rem;
-}
-
 .journal-pending {
   display: flex;
+  color: var(--brand-strong);
   gap: 1rem;
   align-items: center;
   justify-content: space-between;
@@ -281,6 +288,326 @@ img {
   color: var(--ink-soft);
 }
 
+/* Home hero: scroll story from the inverted logo to the recent-visit carousel */
+
+.hero-stage {
+  position: relative;
+  padding: calc(var(--header-h, 4.5rem) + 1.75rem) 0 1rem;
+}
+
+.hero-backdrop,
+.hero-logo,
+.hero-cue {
+  display: none;
+}
+
+.hero-title {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  color: var(--brand-strong);
+  font-family: Georgia, "Batang", serif;
+  font-size: clamp(1.35rem, 6vw, 2.75rem);
+  line-height: 1.2;
+  letter-spacing: -0.06em;
+  word-break: keep-all;
+}
+
+.hero-panel .journal-section-head {
+  margin-top: 1.25rem;
+}
+
+.hero-panel .journal-section-head h2 {
+  color: var(--muted);
+  font-size: 0.95rem;
+  letter-spacing: 0;
+}
+
+.hero-panel .journal-pending {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 1rem;
+}
+
+.hero.is-animated {
+  height: 340svh;
+}
+
+.hero.is-animated .hero-stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow-x: visible;
+  overflow-y: clip;
+}
+
+.hero.is-animated :is(.hero-logo, .hero-title, .hero-panel) {
+  will-change: transform, opacity;
+}
+
+.hero.is-animated .hero-backdrop {
+  display: block;
+  position: absolute;
+  inset: 0 auto 0 calc(50% - 50vw);
+  width: 100vw;
+  background: var(--brand-strong);
+}
+
+.hero.is-animated .hero-logo {
+  display: block;
+  position: absolute;
+  inset: 0 0 12svh;
+  width: fit-content;
+  height: fit-content;
+  margin: auto;
+  color: var(--page);
+  font-family: Georgia, "Batang", serif;
+  font-size: clamp(3.5rem, 15vw, 10rem);
+  font-weight: 780;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  transform-origin: 0 0;
+}
+
+.hero-logo span {
+  color: var(--dot, #b14e32);
+}
+
+.hero.is-animated .hero-cue {
+  display: block;
+  position: absolute;
+  inset: auto 0 1.75rem;
+  margin: 0;
+  color: color-mix(in srgb, var(--page) 78%, transparent);
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.hero-cue span {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+}
+
+.hero-content {
+  position: relative;
+}
+
+.hero-panel.is-idle {
+  pointer-events: none;
+}
+
+.hero.is-animated .journal-track {
+  /* Keep the whole settled panel inside one screen: card width follows the space left under the header. */
+  grid-auto-columns: clamp(13rem, calc((100svh - var(--header-h, 4.5rem) - 21rem) * 4 / 3), calc(50% - 0.5rem));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero.is-animated .hero-cue span {
+    animation: hero-cue 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes hero-cue {
+  50% { transform: translateY(0.3rem); }
+}
+
+/* Mood calendar */
+
+.mood-calendar {
+  margin-top: 1.5rem;
+  padding-top: 1.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.calendar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.calendar-head h2 {
+  margin: 0;
+  color: var(--brand-strong);
+  font-size: 1.4rem;
+  letter-spacing: -0.035em;
+}
+
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.calendar-nav .button {
+  min-width: 2.5rem;
+  padding-inline: 0.5rem;
+}
+
+.calendar-month {
+  min-width: 7.5rem;
+  margin: 0;
+  font-weight: 750;
+  text-align: center;
+}
+
+.mood-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+  margin: 1rem 0 0.875rem;
+  padding: 0.7rem 1rem;
+  border-radius: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  list-style: none;
+}
+
+.mood-summary li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 1.05rem;
+}
+
+.mood-summary strong {
+  color: var(--brand-strong);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mood-summary li.is-zero {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+  transition: opacity 0.15s;
+}
+
+.calendar-grid.is-loading {
+  opacity: 0.55;
+}
+
+.calendar-weekday {
+  padding-block: 0.35rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.calendar-weekday:first-child {
+  color: var(--danger);
+}
+
+.calendar-day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(3.1rem, 7vw, 5rem);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.calendar-day:hover {
+  border-color: var(--line-strong);
+  background: var(--brand-bg);
+}
+
+.calendar-day.has-visit {
+  border-color: var(--line-strong);
+  background: var(--brand-bg);
+}
+
+.calendar-day.is-today {
+  border: 2px solid var(--brand);
+}
+
+.calendar-day.is-future {
+  background: transparent;
+  color: var(--line-strong);
+}
+
+.calendar-date {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-day.is-today .calendar-date {
+  color: var(--brand);
+  font-weight: 800;
+}
+
+.calendar-check {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.3rem;
+  display: grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.calendar-mood {
+  margin-top: 0.6rem;
+  font-size: clamp(1.25rem, 3.6vw, 1.9rem);
+  line-height: 1;
+}
+
+.calendar-legend {
+  margin: 0.75rem 0 0;
+}
+
+@media (max-width: 640px) {
+  .hero.is-animated .journal-track {
+    grid-auto-columns: clamp(12rem, calc((100svh - var(--header-h, 6.5rem) - 21rem) * 4 / 3), 82%);
+  }
+
+  .calendar-grid {
+    gap: 0.2rem;
+  }
+
+  .calendar-day {
+    border-radius: 0.45rem;
+  }
+
+  .calendar-date {
+    top: 0.2rem;
+    left: 0.3rem;
+    font-size: 0.7rem;
+  }
+
+  .calendar-check {
+    top: 0.2rem;
+    right: 0.2rem;
+    width: 0.95rem;
+    height: 0.95rem;
+    font-size: 0.6rem;
+  }
+
+  .calendar-mood {
+    margin-top: 0.75rem;
+  }
+}
+
 .journal-links {
   flex-wrap: wrap;
   margin-top: 0.85rem;
@@ -305,11 +632,6 @@ img {
   .journal-track {
     grid-auto-columns: 82%;
     gap: 0.65rem;
-  }
-
-  .journal-intro {
-    align-items: start;
-    flex-direction: column;
   }
 
   .map-panel:empty {
@@ -938,7 +1260,7 @@ textarea:disabled {
 
 .selection-bar {
   position: sticky;
-  top: 0.5rem;
+  top: calc(var(--header-h, 4.5rem) + 0.5rem);
   z-index: 1000;
   display: flex;
   flex-wrap: wrap;
