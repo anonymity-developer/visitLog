@@ -113,7 +113,7 @@ docker compose -f compose.ec2.yaml up -d --build --wait
 | Secret `EC2_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <서버>` 결과 |
 | Secret `VISITLOG_KAKAO_MAP_JS_KEY` | 카카오 JavaScript 키(웹 이미지 빌드에 들어감, 카카오 콘솔에 서버 도메인 등록 필요) |
 
-서버 쪽 비밀값(DB 비밀번호, 카카오 REST 키, 선택 연동 키)은 서버의 `.env`에만 둔다. 보안 그룹은 80(필요하면 443)과 Actions가 접속할 22를 연다. 데모 사용자 헤더(`X-User-Id`) 방식이므로 공개 서버에는 합성 샘플만 올린다.
+서버 쪽 비밀값(DB 비밀번호, 카카오 REST 키, 선택 연동 키)은 서버의 `.env`에만 둔다. 배포가 끝나면 워크플로가 서버 `.env`의 `VISITLOG_IMAGE_TAG`를 배포한 커밋 태그로 갱신한다. 그래서 서버에서 `.env`를 고친 뒤 `docker compose -f compose.ec2.yaml up -d --no-build`로 재시작해도 현재 배포 버전이 유지된다. 보안 그룹은 80(필요하면 443)과 Actions가 접속할 22를 연다. 데모 사용자 헤더(`X-User-Id`) 방식이므로 공개 서버에는 합성 샘플만 올린다.
 
 ## 개발 문서
 
