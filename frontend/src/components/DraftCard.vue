@@ -206,14 +206,14 @@ function revert() {
         <dt>내 별점</dt>
         <dd><StarScore :value="draft.rating" /></dd>
       </div>
-      <RouterLink v-if="draft.visitId !== null" :to="`/visits/${draft.visitId}`" class="button button-small">방문 기록 보기</RouterLink>
+      <RouterLink v-if="draft.visitId !== null" :to="`/visits/${draft.visitId}`" class="button button-small">기록 보기</RouterLink>
     </dl>
 
     <!-- Open: edit form -->
     <form v-else ref="formElement" class="draft-form" novalidate @submit.prevent="save">
       <div class="form-grid">
         <label class="field" :for="fieldId('date')">
-          <span>방문 날짜 <em class="optional">필수</em></span>
+          <span>날짜 <em class="optional">필수</em></span>
           <input :id="fieldId('date')" v-model="form.localDate" type="date" required :disabled="busy" />
         </label>
         <div class="field">

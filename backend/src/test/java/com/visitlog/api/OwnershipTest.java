@@ -60,7 +60,7 @@ class OwnershipTest extends ApiTestSupport {
         expect404(postJson(USER_B, "/api/v1/drafts/" + draftId + "/confirm", Map.of("version", 3)));
         expect404(mvc.perform(as(USER_B, delete("/api/v1/drafts/" + openDraftId))));
         expect404(getAs(USER_B, "/api/v1/visits/" + visitId));
-        expect404(patchJson(USER_B, "/api/v1/visits/" + visitId, draftEdit(0, null, null, null, null, null)));
+        expect404(patchJson(USER_B, "/api/v1/visits/" + visitId, draftEdit(0, "2026-05-02", null, null, null, null)));
         expect404(deleteVisit(USER_B, visitId, 0));
         expect404(getAs(USER_B, "/api/v1/visits?placeId=" + placeId));
         expect404(getAs(USER_B, "/api/v1/photos/" + photoId + "/thumbnail"));
@@ -93,7 +93,7 @@ class OwnershipTest extends ApiTestSupport {
                         "targetVersion", 1)));
         // Nor can A's place be attached to B's confirmed visit.
         long visitB = confirmedVisit(USER_B, "owner-b2", 1, "2026-02-04", null, null).get("id").asLong();
-        expect404(patchJson(USER_B, "/api/v1/visits/" + visitB, draftEdit(0, null, null, placeId, null, null)));
+        expect404(patchJson(USER_B, "/api/v1/visits/" + visitB, draftEdit(0, "2026-05-02", null, placeId, null, null)));
         assertThat(json(getAs(USER_B, "/api/v1/visits/" + visitB)).get("version").asInt()).isZero();
         // Same user, but a draft from another batch is not a valid target either.
         expect404(postJson(USER_A, "/api/v1/uploads/" + batchId + "/drafts/move",

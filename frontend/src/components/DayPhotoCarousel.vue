@@ -49,7 +49,7 @@ watch([track, entries], ([element], _, onCleanup) => {
 <template>
   <section class="panel day-photos" aria-labelledby="day-photos-heading">
     <div class="day-photos-head">
-      <h2 id="day-photos-heading" class="panel-title">이날 방문 사진</h2>
+      <h2 id="day-photos-heading" class="panel-title">이날 사진</h2>
       <div v-if="entries.length > 1" class="day-photo-controls">
         <button type="button" class="button button-small" aria-label="이전 사진"
           :disabled="atStart" @click="move(-1)">←</button>
@@ -57,14 +57,14 @@ watch([track, entries], ([element], _, onCleanup) => {
           :disabled="atEnd" @click="move(1)">→</button>
       </div>
     </div>
-    <p v-if="!entries.length" class="small muted">아직 확정한 방문이 없어요.</p>
-    <div v-else ref="track" class="day-photo-track" role="region" aria-label="방문 사진 캐러셀"
+    <p v-if="!entries.length" class="small muted">이날 남긴 기록이 없어요.</p>
+    <div v-else ref="track" class="day-photo-track" role="region" aria-label="기록 사진 캐러셀"
       :tabindex="entries.length > 1 ? 0 : undefined" @scroll.passive="updateControls"
       @keydown.left.self.prevent="move(-1)" @keydown.right.self.prevent="move(1)">
       <RouterLink v-for="entry in entries" :key="`${entry.visitId}:${entry.photo?.id ?? 'cover'}`"
         :to="{ name: 'visit', params: { visitId: entry.visitId } }" class="day-photo-item">
         <PhotoThumb :url="entry.photo?.thumbnailUrl ?? null"
-          :alt="entry.photo?.fileName ?? `${entry.name} 방문`" size="lg" />
+          :alt="entry.photo?.fileName ?? `${entry.name} 기록`" size="lg" />
         <strong>{{ entry.name }}</strong>
         <span>{{ entry.time }}</span>
       </RouterLink>

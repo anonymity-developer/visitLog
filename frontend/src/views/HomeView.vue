@@ -4,17 +4,15 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
 import { getUploadBatch } from '../api/uploads'
-import { listVisits } from '../api/visits'
+import { listMapPins, listVisits } from '../api/visits'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitCalendar from '../components/VisitCalendar.vue'
-import WeatherLabel from '../components/WeatherLabel.vue'
 import StarScore from '../components/ui/StarScore.vue'
-import { formatKoreanTime, formatShortDate, toIsoDate, useDateFilter } from '../composables/useDateFilter'
+import { formatShortDate, toIsoDate, useDateFilter } from '../composables/useDateFilter'
 import { useAutoRail } from '../composables/useAutoRail'
 import { useRecentBatches } from '../composables/useRecentBatches'
-import { useVisitWeather } from '../composables/useVisitWeather'
-import type { UploadBatch, Visit } from '../types/api'
+import type { MapPin as PlacePin, UploadBatch, Visit } from '../types/api'
 
 interface RecentVisit {
   id: number
@@ -28,7 +26,7 @@ interface RecentVisit {
 const router = useRouter()
 const filter = useDateFilter()
 const visits = ref<RecentVisit[]>([])
-const weather = useVisitWeather(() => visits.value.map(({ id }) => id))
+const pins = ref<PlacePin[]>([])
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const month = ref<Visit[] | null>(null)
 const pending = ref<UploadBatch>()
@@ -52,8 +50,27 @@ const summary = computed(() => {
 })
 
 const photoVisits = computed(() => visits.value.filter((visit) => visit.coverThumbnailUrl))
-/** The home list shows at most ten; the timeline has the rest. */
-const recentVisits = computed(() => visits.value.slice(0, 10))
+/**
+ * The places the user went back to most, from the map pins (places with coordinates only).
+ * Ties go to the place visited most recently. A row opens that place's latest record,
+ * whose page lists the other records at the same place.
+ */
+const frequentPlaces = computed(() => pins.value
+  .map((pin) => {
+    const latest = [...pin.visits].sort((a, b) => (b.localDate ?? '').localeCompare(a.localDate ?? '') || b.id - a.id)[0]
+    const ratings = pin.visits.map((visit) => visit.rating).filter((rating): rating is number => typeof rating === 'number')
+    return {
+      id: pin.place.id,
+      name: pin.place.name,
+      count: pin.visitCount,
+      latest,
+      cover: pin.visits.find((visit) => visit.coverThumbnailUrl)?.coverThumbnailUrl ?? null,
+      rating: ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : null,
+    }
+  })
+  .filter((place) => place.latest)
+  .sort((a, b) => b.count - a.count || (b.latest!.localDate ?? '').localeCompare(a.latest!.localDate ?? ''))
+  .slice(0, 5))
 const photoRail = ref<HTMLElement | null>(null)
 const rail = useAutoRail(photoRail)
 const isAnalyzing = computed(() => pending.value && ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(pending.value.status))
@@ -67,13 +84,15 @@ function openDay(date: string) {
 async function loadVisits() {
   status.value = 'loading'
   try {
-    const [recent, thisMonth] = await Promise.all([
+    const [recent, thisMonth, places] = await Promise.all([
       apiRequest<RecentVisit[]>('GET', '/visits/recent', { signal: controller.signal }),
       listVisits({ from: toIsoDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: toIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }, controller.signal)
         .catch(() => null),
+      listMapPins({}, controller.signal).catch(() => []),
     ])
     visits.value = recent
     month.value = thisMonth
+    pins.value = places
     status.value = 'ready'
   } catch {
     if (!controller.signal.aborted) status.value = 'error'
@@ -119,7 +138,7 @@ onBeforeUnmount(() => {
       <template v-else>{{ monthLabel }}엔 <em class="tnum">{{ summary.places }}곳</em>을 다녀왔어요</template>
     </p>
     <dl class="summary-stats">
-      <div><dt>방문</dt><dd class="tnum">{{ summary?.visits ?? '–' }}<small>번</small></dd></div>
+      <div><dt>기록</dt><dd class="tnum">{{ summary?.visits ?? '–' }}<small>개</small></dd></div>
       <div><dt>사진</dt><dd class="tnum">{{ summary?.photos ?? '–' }}<small>장</small></dd></div>
       <div>
         <dt>내 별점</dt>
@@ -137,7 +156,7 @@ onBeforeUnmount(() => {
     </span>
     <span class="pending-text">
       <strong v-if="pending.status === 'FAILED'">다시 확인할 사진이 있어요</strong>
-      <strong v-else-if="pending.status === 'READY'">확정할 방문 초안이 {{ pending.openDraftCount }}개 있어요</strong>
+      <strong v-else-if="pending.status === 'READY'">확정할 기록 초안이 {{ pending.openDraftCount }}개 있어요</strong>
       <strong v-else>사진을 분석하고 있어요</strong>
       <small v-if="pending.status === 'READY'">장소와 날짜를 확인하고 기록을 마무리하세요</small>
       <small v-else-if="pending.status !== 'FAILED'" class="tnum">{{ pending.processedPhotoCount }} / {{ pending.photoCount }}장 분석함</small>
@@ -159,7 +178,7 @@ onBeforeUnmount(() => {
   <section v-else-if="!visits.length" class="card empty">
     <span class="empty-icon"><ImagePlus :size="28" aria-hidden="true" /></span>
     <h2>첫 기록을 남겨 보세요</h2>
-    <p>여행 사진을 한꺼번에 올리면 촬영 시간과 위치로 방문을 나눠 드려요.</p>
+    <p>여행 사진을 한꺼번에 올리면 촬영 시간과 위치로 기록을 나눠 드려요.</p>
     <RouterLink to="/upload" class="button button-primary button-block">기록 남기기</RouterLink>
   </section>
 
@@ -177,7 +196,7 @@ onBeforeUnmount(() => {
           class="photo-tile press"
           role="listitem"
         >
-          <PhotoThumb :url="visit.coverThumbnailUrl" :alt="visit.placeName ? `${visit.placeName} 사진` : '방문 사진'" size="lg" />
+          <PhotoThumb :url="visit.coverThumbnailUrl" :alt="visit.placeName ? `${visit.placeName} 사진` : '기록 사진'" size="lg" />
           <span class="photo-caption">
             <strong>{{ visit.placeName ?? '장소 미정' }}</strong>
             <small class="tnum">{{ formatShortDate(visit.localDate) }}</small>
@@ -193,29 +212,28 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section aria-labelledby="recent-title">
+    <section v-if="frequentPlaces.length" aria-labelledby="frequent-title">
       <header class="section-head">
-        <h2 id="recent-title">최근 방문</h2>
+        <h2 id="frequent-title">자주 간 곳</h2>
       </header>
       <ul class="cell-list">
-        <li v-for="visit in recentVisits" :key="visit.id">
-          <RouterLink :to="`/visits/${visit.id}`" class="cell">
+        <li v-for="place in frequentPlaces" :key="place.id">
+          <RouterLink :to="`/visits/${place.latest!.id}`" class="cell">
             <span class="cell-thumb">
-              <PhotoThumb v-if="visit.coverThumbnailUrl" :url="visit.coverThumbnailUrl" alt="" size="sm" />
+              <PhotoThumb v-if="place.cover" :url="place.cover" alt="" size="sm" />
               <span v-else class="cell-icon"><MapPin :size="20" aria-hidden="true" /></span>
             </span>
             <span class="cell-main">
-              <span class="cell-title">{{ visit.placeName ?? '장소 미정' }}</span>
+              <span class="cell-title">{{ place.name }}</span>
               <span class="cell-sub tnum">
-                {{ formatShortDate(visit.localDate) }} · {{ formatKoreanTime(visit.localTime) }}
+                기록 {{ place.count }}개<template v-if="place.latest!.localDate"> · 최근 {{ formatShortDate(place.latest!.localDate) }}</template>
               </span>
             </span>
-            <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" class="cell-weather" />
+            <StarScore v-if="place.rating" :value="place.rating" />
             <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
           </RouterLink>
         </li>
       </ul>
-      <RouterLink to="/timeline?unknown=1#unknown-visits" class="link-button unknown-link">날짜를 모르는 기록 보기</RouterLink>
     </section>
   </template>
 </template>
@@ -262,7 +280,6 @@ onBeforeUnmount(() => {
 .photo-caption small { font-size: 12px; opacity: .85; }
 
 .cell-weather { flex: none; color: var(--text-3); font-size: 13px; }
-.unknown-link { display: inline-block; margin-top: 12px; color: var(--text-3); }
 
 .empty { display: grid; justify-items: center; gap: 10px; padding: 36px 24px 24px; text-align: center; }
 .empty-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 22px; background: var(--primary-soft); color: var(--primary); }

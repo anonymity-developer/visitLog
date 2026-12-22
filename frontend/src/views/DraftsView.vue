@@ -358,7 +358,7 @@ async function confirm(draft: Draft, fields: DraftFields | null, baseVersion: nu
         version = saved.version
       }
       const { status } = await confirmDraft(draft.id, { version })
-      toast.show(status === 200 ? '이미 확정된 초안이에요.' : '방문으로 확정했어요.')
+      toast.show(status === 200 ? '이미 확정된 초안이에요.' : '기록을 확정했어요.')
       await reloadDrafts()
     } catch (error) {
       await handleFailure(error, [draft.id])
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page-head">
-    <h1 class="sr-only">방문 초안</h1>
+    <h1 class="sr-only">기록 초안</h1>
     <p v-if="batch?.editable">
       사진 {{ batch.photoCount }}장 · 편집 중 {{ openDrafts.length }}개 · 확정 {{ confirmedCount }}개
     </p>
@@ -516,12 +516,12 @@ onBeforeUnmount(() => {
       v-if="drafts.length === 0"
       kind="empty"
       title="남은 초안이 없어요"
-      description="사진을 추가하면 방문 초안이 생겨요."
+      description="사진을 추가하면 기록 초안이 생겨요."
     >
       <RouterLink to="/upload" class="button">기록 남기기</RouterLink>
     </StateMessage>
 
-    <nav v-if="drafts.length" ref="draftStrip" class="draft-strip" aria-label="방문 초안 선택">
+    <nav v-if="drafts.length" ref="draftStrip" class="draft-strip" aria-label="기록 초안 선택">
       <button v-for="(draft, index) in drafts" :key="draft.id" type="button"
         :data-draft="draft.id" :aria-pressed="draft.id === activeDraftId" @click="showDraft(draft.id)">
         <PhotoThumb v-if="draft.photos[0]" :url="draft.photos[0].thumbnailUrl" alt="" size="sm" />

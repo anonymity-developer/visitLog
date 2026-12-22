@@ -1309,7 +1309,5 @@ textarea:disabled {
 .form-actions .button { flex: 1 1 0; min-width: 0; }
 .form-actions .button-primary { flex-grow: 1.4; }
 
-/* Row of links to related screens (visit detail): same chip as the date filter. */
-.chip-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.chip-links .chip { text-decoration: none; background: var(--fill); box-shadow: none; }
+.form-head-actions { display: flex; gap: 6px; }
 .visit-no-map { display: block; margin-top: 2px; font-weight: 400; }

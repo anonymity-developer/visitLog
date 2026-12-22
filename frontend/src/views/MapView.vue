@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
 <template>
   <h1 class="sr-only">지도</h1>
   <div class="map-screen">
-    <div ref="container" class="map-canvas" role="application" aria-label="방문 지도"></div>
+    <div ref="container" class="map-canvas" role="application" aria-label="기록 지도"></div>
 
     <!-- Floating search and date chips -->
     <div class="map-top">
@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
     </button>
 
     <!-- Bottom sheet -->
-    <section class="map-sheet" :class="{ 'is-full': sheetFull }" aria-label="장소별 방문">
+    <section class="map-sheet" :class="{ 'is-full': sheetFull }" aria-label="장소별 기록">
       <button
         ref="handle"
         type="button"
@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
               <span v-else class="muted">아직 별점이 없어요</span>
             </span>
             <span class="muted tnum">
-              <template v-if="myRating(selectedPin)">내 별점 {{ myRating(selectedPin)!.count }}번 · </template>방문 {{ selectedPin.visitCount }}번
+              <template v-if="myRating(selectedPin)">내 별점 {{ myRating(selectedPin)!.count }}번 · </template>기록 {{ selectedPin.visitCount }}개
             </span>
           </div>
           <a
@@ -330,15 +330,15 @@ onBeforeUnmount(() => {
           <header class="sheet-row">
             <h2 class="sheet-heading">
               장소 <span class="tnum accent">{{ pins.length }}</span>
-              <small class="muted tnum">· 방문 {{ visitTotal }}번</small>
+              <small class="muted tnum">· 기록 {{ visitTotal }}개</small>
             </h2>
           </header>
           <p v-if="state === 'ready' && offMapCount > 0" class="sheet-note">
-            이 기간 방문 {{ totalCount }}개 중 {{ offMapCount }}개는 좌표가 없어 지도에 없어요.
+            이 기간 기록 {{ totalCount }}개 중 {{ offMapCount }}개는 좌표가 없어 지도에 없어요.
             <RouterLink to="/timeline">타임라인에서 보기</RouterLink>
           </p>
           <p v-if="state === 'ready' && pins.length === 0" class="sheet-empty">
-            지도에 표시할 방문이 없어요. 좌표가 있는 장소로 확정한 방문만 핀으로 보여요.
+            지도에 표시할 기록이 없어요. 좌표가 있는 장소로 확정한 기록만 핀으로 보여요.
           </p>
           <ul class="sheet-list">
             <li v-for="pin in pins" :key="pin.place.id">
@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
                 <span class="cell-thumb"><PhotoThumb :url="pin.visits[0]?.coverThumbnailUrl ?? null" alt="" size="sm" /></span>
                 <span class="cell-main">
                   <span class="cell-title">{{ pin.place.name }}</span>
-                  <span class="cell-sub tnum">방문 {{ pin.visitCount }}번<template v-if="latestDate(pin)"> · 최근 {{ formatShortDate(latestDate(pin)) }}</template></span>
+                  <span class="cell-sub tnum">기록 {{ pin.visitCount }}개<template v-if="latestDate(pin)"> · 최근 {{ formatShortDate(latestDate(pin)) }}</template></span>
                 </span>
                 <span class="cell-side">
                   <StarScore v-if="myRating(pin)" :value="myRating(pin)!.average" />
