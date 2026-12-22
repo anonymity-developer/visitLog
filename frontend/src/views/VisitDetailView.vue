@@ -236,6 +236,7 @@ onBeforeUnmount(() => (unmounted = true))
         @cancel="cancelEdit"
         @load-latest="loadLatestIntoForm"
         @place-created="onPlaceCreated"
+        @place-removed="places = places.filter((place) => place.id !== $event)"
         @dirty-change="dirty = $event"
       />
     </template>

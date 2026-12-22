@@ -54,20 +54,26 @@ public class AnalysisJobs {
     /** The row lock orders competing retry/reanalysis requests for the same batch. */
     public void enqueueNext(long userId, long batchId) {
         tx.executeWithoutResult(ignored -> {
-            int revision = jdbc.sql("""
-                    SELECT analysis_revision FROM upload_batch WHERE id = :b AND user_id = :u FOR UPDATE
-                    """).param("b", batchId).param("u", userId).query(Integer.class).optional()
-                    .orElseThrow(ApiException::notFound);
-            if (revision > 0) {
-                String status = jdbc.sql("SELECT status FROM analysis_job WHERE batch_id = :b AND revision = :r")
-                        .param("b", batchId).param("r", revision).query(String.class).single();
-                if (!status.equals("READY") && !status.equals("FAILED")) {
-                    throw new ApiException(HttpStatus.CONFLICT, "ANALYSIS_ACTIVE",
-                            "이미 분석이 진행 중입니다.", null);
-                }
-            }
+            int revision = lockIdleBatch(userId, batchId);
             enqueue(batchId, revision + 1);
         });
+    }
+
+    /** Call within a transaction to serialize photo changes with job publication. */
+    public int lockIdleBatch(long userId, long batchId) {
+        int revision = jdbc.sql("""
+                SELECT analysis_revision FROM upload_batch WHERE id = :b AND user_id = :u FOR UPDATE
+                """).param("b", batchId).param("u", userId).query(Integer.class).optional()
+                .orElseThrow(ApiException::notFound);
+        if (revision > 0) {
+            String status = jdbc.sql("SELECT status FROM analysis_job WHERE batch_id = :b AND revision = :r")
+                    .param("b", batchId).param("r", revision).query(String.class).single();
+            if (!status.equals("READY") && !status.equals("FAILED")) {
+                throw new ApiException(HttpStatus.CONFLICT, "ANALYSIS_ACTIVE",
+                        "이미 분석이 진행 중입니다.", null);
+            }
+        }
+        return revision;
     }
 
     private void enqueue(long batchId, int revision) {
@@ -131,18 +137,20 @@ public class AnalysisJobs {
      */
     public boolean complete(Claim claim, List<Long> sourcePhotoIds, int proposedDrafts, String proposal,
                             Runnable materialize) {
-        return complete(claim, sourcePhotoIds, proposedDrafts, proposal, materialize, () -> {});
+        return complete(claim, sourcePhotoIds, false, proposedDrafts, proposal, materialize, () -> {});
     }
 
-    public boolean complete(Claim claim, List<Long> sourcePhotoIds, int proposedDrafts, String proposal,
-                            Runnable materialize, Runnable publishHints) {
+    public boolean complete(Claim claim, List<Long> sourcePhotoIds, boolean pendingPhotos, int proposedDrafts,
+                            String proposal, Runnable materialize, Runnable publishHints) {
         return Boolean.TRUE.equals(tx.execute(ignored -> {
             boolean first = jdbc.sql("""
                     SELECT status FROM upload_batch WHERE id = :b AND user_id = :u FOR UPDATE
                     """).param("b", claim.batchId()).param("u", claim.userId()).query(String.class).single()
                     .equals("QUEUED");
             // Deletion holds the same batch lock while removing photos and clearing earlier proposals.
-            boolean canStoreProposal = !first && currentPhotoIds(claim).equals(sourcePhotoIds);
+            boolean matchingSources = currentPhotoIds(claim, pendingPhotos).equals(sourcePhotoIds);
+            boolean canStoreProposal = !first && !pendingPhotos && matchingSources;
+            boolean canPublishDrafts = first || (pendingPhotos && matchingSources);
             int updated = jdbc.sql("""
                     UPDATE analysis_job SET status = 'READY', lease_token = NULL, lease_until = NULL,
                         proposed_drafts = :count, proposal = :proposal WHERE """ + " " + OWNED)
@@ -152,20 +160,27 @@ public class AnalysisJobs {
             if (updated == 0) {
                 return false;
             }
-            if (first) {
+            if (canPublishDrafts) {
                 materialize.run();
+            }
+            if (first) {
                 jdbc.sql("UPDATE upload_batch SET status = 'READY' WHERE id = :b AND user_id = :u")
                         .param("b", claim.batchId()).param("u", claim.userId()).update();
             }
-            if (first || canStoreProposal) {
+            if (canPublishDrafts || canStoreProposal) {
                 publishHints.run();
             }
             return true;
         }));
     }
 
-    private List<Long> currentPhotoIds(Claim claim) {
-        return jdbc.sql("SELECT id FROM photo WHERE batch_id = :b AND user_id = :u ORDER BY upload_order")
+    private List<Long> currentPhotoIds(Claim claim, boolean pendingOnly) {
+        return jdbc.sql("""
+                SELECT p.id FROM photo p LEFT JOIN draft_photo dp ON dp.photo_id = p.id
+                WHERE p.batch_id = :b AND p.user_id = :u AND (:pending = FALSE OR dp.photo_id IS NULL)
+                ORDER BY p.upload_order
+                """)
+                .param("pending", pendingOnly)
                 .param("b", claim.batchId()).param("u", claim.userId()).query(Long.class).list();
     }
 

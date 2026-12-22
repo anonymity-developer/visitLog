@@ -6,6 +6,7 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -248,8 +249,47 @@ public class DraftService {
                     throw ApiException.versionConflict();
                 }
             }
+            if (anyMoved) {
+                fillDateFromPhotos(user.id(), targetId);
+                // A source left without photos has nothing to confirm; drop it instead of leaving an empty card.
+                for (long draftId : involved) {
+                    if (draftId != targetId) {
+                        jdbc.sql("""
+                                DELETE FROM visit_draft
+                                WHERE id = :id AND user_id = :u AND status = 'OPEN'
+                                  AND NOT EXISTS (SELECT 1 FROM draft_photo dp WHERE dp.draft_id = :id)
+                                """).param("id", draftId).param("u", user.id()).update();
+                    }
+                }
+            }
         });
         return toDtos(user.id(), findDraftsOfBatch(user.id(), batchId));
+    }
+
+    /**
+     * A draft without a date (e.g. one just split off) takes the date of its earliest photo, and that photo's
+     * minute when no time is set either. Dates the user already entered are left alone.
+     */
+    private void fillDateFromPhotos(long userId, long draftId) {
+        LocalDateTime earliest = jdbc.sql("""
+                        SELECT MIN(p.taken_at) FROM draft_photo dp JOIN photo p ON p.id = dp.photo_id
+                        WHERE dp.draft_id = :d AND p.user_id = :u AND p.taken_at IS NOT NULL
+                        """)
+                .param("d", draftId).param("u", userId)
+                .query(LocalDateTime.class).optional().orElse(null);
+        if (earliest == null) {
+            return;
+        }
+        jdbc.sql("""
+                        UPDATE visit_draft
+                        SET local_time = CASE WHEN local_time IS NULL THEN :time ELSE local_time END,
+                            local_date = :date
+                        WHERE id = :d AND user_id = :u AND status = 'OPEN' AND local_date IS NULL
+                        """)
+                .param("date", earliest.toLocalDate(), Types.DATE)
+                .param("time", earliest.toLocalTime().truncatedTo(ChronoUnit.MINUTES), Types.TIME)
+                .param("d", draftId).param("u", userId)
+                .update();
     }
 
     // ---------------------------------------------------------------- edit
@@ -322,6 +362,9 @@ public class DraftService {
                 }
                 if (photoCount(draftId) == 0) {
                     throw ApiException.validation("사진이 1장 이상 있어야 확정할 수 있습니다.");
+                }
+                if (draft.localDate() == null) {
+                    throw ApiException.validation("방문 날짜를 입력해야 확정할 수 있습니다.");
                 }
                 // The conditional UPDATE is the serialization point: only one request flips OPEN -> CONFIRMED.
                 int updated = jdbc.sql("""

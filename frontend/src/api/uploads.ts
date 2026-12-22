@@ -1,9 +1,8 @@
-import type { Draft, MovePhotosRequest, UploadBatch, UploadResponse } from '../types/api'
+import type { Draft, MovePhotosRequest, Photo, UploadBatch, UploadResponse } from '../types/api'
 import { getCurrentUserId } from '../composables/useCurrentUser'
 import { API_BASE, ApiRequestError, apiRequest, networkError, parseErrorBody, type ApiResponse } from './client'
 
-export interface UploadOptions {
-  idempotencyKey: string
+export type UploadOptions = ({ idempotencyKey: string; batchId?: never } | { batchId: number; idempotencyKey?: never }) & {
   imageAnalysis?: boolean
   onProgress?: (ratio: number) => void
   signal?: AbortSignal
@@ -20,10 +19,11 @@ export function uploadPhotos(files: File[], options: UploadOptions): Promise<Api
     if (options.imageAnalysis) form.append('imageAnalysis', 'true')
 
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${API_BASE}/uploads`)
+    const path = options.batchId === undefined ? '/uploads' : `/uploads/${options.batchId}/photos`
+    xhr.open('POST', `${API_BASE}${path}`)
     xhr.setRequestHeader('Accept', 'application/json')
     xhr.setRequestHeader('X-User-Id', String(getCurrentUserId()))
-    xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey)
+    if (options.idempotencyKey) xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey)
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && options.onProgress) options.onProgress(event.loaded / event.total)
@@ -63,3 +63,9 @@ export const createDraft = (batchId: number) => apiRequest<Draft>('POST', `/uplo
 
 export const movePhotos = (batchId: number, request: MovePhotosRequest) =>
   apiRequest<Draft[]>('POST', `/uploads/${batchId}/drafts/move`, { json: request })
+
+export const deleteUploadPhoto = (batchId: number, photoId: number) =>
+  apiRequest<void>('DELETE', `/uploads/${batchId}/photos/${photoId}`)
+
+export const listUploadPhotos = (batchId: number, signal?: AbortSignal) =>
+  apiRequest<Photo[]>('GET', `/uploads/${batchId}/photos`, { signal })

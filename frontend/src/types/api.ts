@@ -38,6 +38,8 @@ export interface Place {
   latitude: number | null
   longitude: number | null
   providerUrl?: string | null
+  /** Road or lot address shown under the name; null for pins placed by hand. */
+  address?: string | null
 }
 
 /** Why the server proposed a draft. Limits are those used when grouping; the rest describes the current photos. */
@@ -161,6 +163,7 @@ export interface CreatePlaceRequest {
   name: string
   latitude: number | null
   longitude: number | null
+  address?: string | null
 }
 
 export interface VisitQuery {

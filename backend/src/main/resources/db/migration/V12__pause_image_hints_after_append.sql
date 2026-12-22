@@ -1,0 +1,1 @@
+ALTER TABLE upload_batch ADD COLUMN image_hints_paused BOOLEAN NOT NULL DEFAULT FALSE;

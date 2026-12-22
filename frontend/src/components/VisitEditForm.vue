@@ -21,6 +21,7 @@ const emit = defineEmits<{
   cancel: []
   'load-latest': []
   'place-created': [place: Place]
+  'place-removed': [id: number]
   'dirty-change': [dirty: boolean]
 }>()
 
@@ -61,6 +62,7 @@ function save() {
         :current="visit.place"
         :disabled="busy"
         @created="emit('place-created', $event)"
+        @removed="emit('place-removed', $event)"
       />
     </div>
 

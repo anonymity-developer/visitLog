@@ -38,12 +38,16 @@ class DailyWeather {
     void refresh() {
         jdbc.sql("""
                 SELECT v.local_date, ROUND(p.latitude, 2), ROUND(p.longitude, 2)
-                FROM visit v JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
+                FROM (
+                    SELECT id, local_date, place_id, user_id, 0 AS priority FROM visit
+                    UNION ALL
+                    SELECT id, local_date, place_id, user_id, 1 AS priority FROM visit_draft WHERE status = 'OPEN'
+                ) v JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
                 LEFT JOIN daily_weather w ON w.local_date = v.local_date
                     AND w.latitude = ROUND(p.latitude, 2) AND w.longitude = ROUND(p.longitude, 2)
                 WHERE v.local_date BETWEEN :first AND :last AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                     AND (w.local_date IS NULL OR w.next_attempt_at <= :now)
-                ORDER BY v.local_date DESC, v.id DESC LIMIT 1
+                ORDER BY v.priority, v.local_date DESC, v.id DESC LIMIT 1
                 """).param("now", Inputs.nowUtc()).param("first", LocalDate.of(1940, 1, 1))
                 .param("last", LocalDate.now(ZoneOffset.UTC).plusDays(1))
                 .query((rs, row) -> new LocationDay(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2),

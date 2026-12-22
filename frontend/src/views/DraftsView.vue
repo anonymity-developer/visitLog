@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink } from 'vue-router'
 import { errorMessage, isApiError, isConflict } from '../api/client'
 import { confirmDraft, deleteDraft, updateDraft } from '../api/drafts'
 import { listPlaces } from '../api/places'
-import { createDraft, getUploadBatch, listDrafts, movePhotos, startAnalysis } from '../api/uploads'
+import { createDraft, deleteUploadPhoto, getUploadBatch, listDrafts, listUploadPhotos, movePhotos, startAnalysis, uploadPhotos } from '../api/uploads'
+import PhotoThumb from '../components/PhotoThumb.vue'
 import DraftCard from '../components/DraftCard.vue'
 import NoticeBar from '../components/NoticeBar.vue'
 import StateMessage from '../components/StateMessage.vue'
 import { ANALYSIS_POLL_MS, analysisStatusLabel, isAnalysisActive } from '../composables/analysisStatus'
+import { draftSummary, draftTitle } from '../composables/draftLabel'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
-import type { Draft, Place, UploadBatch } from '../types/api'
+import type { Draft, Photo, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
 const props = defineProps<{ batchId: number }>()
@@ -22,6 +24,11 @@ const loadError = ref('')
 const batch = ref<UploadBatch | null>(null)
 const drafts = ref<Draft[]>([])
 const places = ref<Place[]>([])
+const batchPhotos = ref<Photo[]>([])
+const ungroupedPhotos = computed(() => {
+  const assigned = new Set(drafts.value.flatMap((draft) => draft.photos.map((photo) => photo.id)))
+  return batchPhotos.value.filter((photo) => !assigned.has(photo.id))
+})
 const placesError = ref(false)
 const notice = ref<Notice | null>(null)
 const analysisError = ref('')
@@ -33,16 +40,103 @@ const readingBatch = ref(false)
 const selected = ref<Set<number>>(new Set())
 const busyIds = ref<Set<number>>(new Set())
 const moving = ref(false)
+const changingPhotos = ref(false)
+const activeDraftId = ref<number>()
+const draftStrip = ref<HTMLElement>()
+const controlsBusy = computed(() => moving.value || changingPhotos.value)
+let appendController: AbortController | undefined
 const dirtyIds = ref<Set<number>>(new Set())
 // Bumping a draft's token remounts its card, discarding stale local edits after a conflict.
 const resetTokens = ref<Record<number, number>>({})
-const moveTarget = ref<number | ''>('')
 
 const openDrafts = computed(() => drafts.value.filter((draft) => draft.status === 'OPEN'))
 // Deleting a visit removes its draft and photos, so a batch can end up with nothing left.
 const hasPhotos = computed(() => drafts.value.some((draft) => draft.photos.length > 0))
 const confirmedCount = computed(() => drafts.value.length - openDrafts.value.length)
 const analysisActive = computed(() => batch.value !== null && isAnalysisActive(batch.value.status))
+
+watch(drafts, (items) => {
+  if (!items.some((draft) => draft.id === activeDraftId.value)) {
+    activeDraftId.value = (items.find((draft) => draft.status === 'OPEN') ?? items[0])?.id
+  }
+})
+
+function showDraft(id: number) {
+  activeDraftId.value = id
+  const button = draftStrip.value?.querySelector<HTMLButtonElement>(`[data-draft="${id}"]`)
+  if (button && draftStrip.value) {
+    const strip = draftStrip.value
+    strip.scrollTo({ left: button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2 })
+  }
+}
+
+const activeIndex = computed(() => Math.max(0, drafts.value.findIndex((draft) => draft.id === activeDraftId.value)))
+let swipeStart: { x: number; y: number } | null = null
+
+function onSwipeStart(event: TouchEvent) {
+  const target = event.target as HTMLElement
+  // Text fields, pickers and the photo row keep their own gestures.
+  swipeStart = event.touches.length === 1 && !target.closest('input, textarea, select, .draft-photos')
+    ? { x: event.touches[0].clientX, y: event.touches[0].clientY }
+    : null
+}
+
+function onSwipeEnd(event: TouchEvent) {
+  if (!swipeStart) return
+  const dx = event.changedTouches[0].clientX - swipeStart.x
+  const dy = event.changedTouches[0].clientY - swipeStart.y
+  swipeStart = null
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+  const next = drafts.value[activeIndex.value + (dx < 0 ? 1 : -1)]
+  if (next) showDraft(next.id)
+}
+
+async function appendPhotos(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length || controlsBusy.value || analysisActive.value) return
+  if (files.length > 20 || files.some((file) => file.size > 10 * 1024 * 1024)
+      || files.reduce((sum, file) => sum + file.size, 0) > 59 * 1024 * 1024) {
+    notice.value = { kind: 'error', text: '한 번에 20장, 장당 10MB, 전체 약 59MB 이하로 골라 주세요.' }
+    return
+  }
+  changingPhotos.value = true
+  appendController = new AbortController()
+  try {
+    const { data } = await uploadPhotos(files, {
+      batchId: props.batchId,
+      signal: appendController.signal,
+    })
+    notice.value = {
+      kind: data.rejected.length ? 'info' : 'success',
+      text: `사진 ${data.accepted.length}장을 추가했어요.` + (data.rejected.length
+        ? ` 올리지 못한 파일 ${data.rejected.map((file) => file.fileName).join(', ')}` : ''),
+    }
+    await applyBatch(await getUploadBatch(props.batchId, requests.signal))
+    if (!analysisActive.value && batch.value?.editable) await reloadDrafts()
+  } catch (error) {
+    if (!requests.signal.aborted) await handleFailure(error, [])
+  } finally {
+    changingPhotos.value = false
+  }
+}
+
+async function removePhoto(photoId: number, fileName: string) {
+  if (controlsBusy.value || analysisActive.value || !window.confirm(`‘${fileName}’ 사진을 삭제할까요?`)) return
+  changingPhotos.value = true
+  try {
+    await deleteUploadPhoto(props.batchId, photoId)
+    batchPhotos.value = batchPhotos.value.filter((photo) => photo.id !== photoId)
+    if (batch.value?.editable) await reloadDrafts()
+    else await refreshBatch()
+    notice.value = { kind: 'success', text: '사진을 삭제했어요.' }
+  } catch (error) {
+    await handleFailure(error, [])
+  } finally {
+    changingPhotos.value = false
+  }
+}
 
 function setOf(ids: Iterable<number>): Set<number> {
   return new Set(ids)
@@ -60,6 +154,7 @@ async function loadAll() {
   try {
     const batchResult = await getUploadBatch(props.batchId, requests.signal)
     drafts.value = batchResult.editable ? await listDrafts(props.batchId, requests.signal) : []
+    await loadPhotoList()
     batch.value = batchResult
     state.value = 'ready'
   } catch (error) {
@@ -70,6 +165,10 @@ async function loadAll() {
       state.value = 'error'
     }
   }
+}
+
+async function loadPhotoList() {
+  batchPhotos.value = await listUploadPhotos(props.batchId, requests.signal)
 }
 
 async function loadPlaces() {
@@ -83,7 +182,11 @@ async function loadPlaces() {
 
 async function reloadDrafts() {
   try {
-    drafts.value = await listDrafts(props.batchId, requests.signal)
+    const [latestDrafts, latestPhotos] = await Promise.all([
+      listDrafts(props.batchId, requests.signal), listUploadPhotos(props.batchId, requests.signal),
+    ])
+    drafts.value = latestDrafts
+    batchPhotos.value = latestPhotos
     void refreshBatch()
     const photoIdsInOpen = new Set(openDrafts.value.flatMap((draft) => draft.photos.map((photo) => photo.id)))
     selected.value = setOf([...selected.value].filter((id) => photoIdsInOpen.has(id)))
@@ -139,6 +242,9 @@ function movableInto(draft: Draft): number[] {
   return [...selected.value].filter((id) => !inTarget.has(id))
 }
 
+/** Drafts the selection can move into; the one already holding every selected photo is left out. */
+const moveTargets = computed(() => openDrafts.value.filter((draft) => movableInto(draft).length > 0))
+
 async function moveTo(target: Draft) {
   const photoIds = movableInto(target)
   if (photoIds.length === 0 || moving.value) return
@@ -149,7 +255,7 @@ async function moveTo(target: Draft) {
     try {
       drafts.value = await movePhotos(props.batchId, { photoIds, targetDraftId: target.id, targetVersion: target.version })
       selected.value = new Set()
-      moveTarget.value = ''
+      showDraft(target.id)
       notice.value = { kind: 'success', text: `사진 ${photoIds.length}장을 옮겼어요.` }
       void refreshBatch()
     } catch (error) {
@@ -159,15 +265,11 @@ async function moveTo(target: Draft) {
   moving.value = false
 }
 
-function moveToSelectedTarget() {
-  const target = drafts.value.find((draft) => draft.id === moveTarget.value)
-  if (target) void moveTo(target)
-}
-
 async function addDraft(): Promise<Draft | null> {
   try {
     const created = await createDraft(props.batchId)
     drafts.value = [...drafts.value, created]
+    activeDraftId.value = created.id
     void refreshBatch()
     return created
   } catch (error) {
@@ -185,9 +287,10 @@ async function splitIntoNewDraft() {
 }
 
 async function applyBatch(next: UploadBatch) {
-  if (next.editable && !batch.value?.editable) {
+  if (next.editable && (!batch.value?.editable || (analysisActive.value && !isAnalysisActive(next.status)))) {
     drafts.value = await listDrafts(props.batchId, requests.signal)
   }
+  if (!batch.value || next.revision !== batch.value.revision) await loadPhotoList()
   batch.value = next
 }
 
@@ -298,6 +401,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.clearInterval(pollingTimer)
   requests.abort()
+  appendController?.abort()
 })
 </script>
 
@@ -306,10 +410,7 @@ onBeforeUnmount(() => {
     <p class="crumb"><RouterLink to="/upload">사진 올리기</RouterLink> / 업로드 #{{ batchId }}</p>
     <h1>방문 초안</h1>
     <p v-if="batch?.editable">
-      사진 {{ batch.photoCount }}장 · 초안 {{ drafts.length }}개 (확정 {{ confirmedCount }}, 편집 중 {{ openDrafts.length }})
-    </p>
-    <p v-if="hasPhotos" class="muted">
-      묶음이 맞지 않으면 사진을 골라 다른 초안으로 옮기거나 새 초안으로 나누세요. 날짜나 장소를 몰라도 확정할 수 있어요.
+      사진 {{ batch.photoCount }}장 · 편집 중 {{ openDrafts.length }}개 · 확정 {{ confirmedCount }}개
     </p>
   </section>
 
@@ -325,8 +426,15 @@ onBeforeUnmount(() => {
   <StateMessage v-else-if="state === 'error'" kind="error" title="초안을 불러오지 못했어요" :description="loadError" @retry="loadAll" />
 
   <template v-else>
-    <section v-if="batch && (batch.photoCount > 0 || !batch.editable)" class="panel" aria-labelledby="analysis-title">
-      <h2 id="analysis-title" class="panel-title">사진 분석</h2>
+    <section v-if="batch" class="panel" aria-labelledby="analysis-title">
+      <div class="draft-analysis-head">
+        <h2 id="analysis-title" class="panel-title">사진 분석</h2>
+        <label class="button button-small draft-add-photos">
+          <input type="file" class="sr-only" multiple accept="image/jpeg,image/png"
+            :disabled="analysisActive || analysisStarting || controlsBusy || readingBatch || busyIds.size > 0" @change="appendPhotos" />
+          {{ changingPhotos ? '처리 중…' : '사진 추가' }}
+        </label>
+      </div>
       <div role="status">
         <strong>{{ analysisStatusLabel[batch.status] }}</strong>
         <p v-if="analysisActive">
@@ -349,7 +457,7 @@ onBeforeUnmount(() => {
           v-if="!analysisActive && batch.photoCount > 0"
           type="button"
           class="button"
-          :disabled="analysisStarting || readingBatch"
+          :disabled="analysisStarting || readingBatch || controlsBusy || busyIds.size > 0"
           @click="requestAnalysis"
         >
           {{ analysisStarting ? '요청 중…' : batch.status === 'FAILED' ? '분석 다시 시도' : '재분석' }}
@@ -358,70 +466,174 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="analysisError" class="small text-error" role="alert">{{ analysisError }}</p>
     </section>
+    <NoticeBar :notice="notice" @close="notice = null" />
+    <section v-if="!analysisActive && ungroupedPhotos.length" class="panel">
+      <h2 class="panel-title">아직 묶이지 않은 사진</h2>
+      <div class="ungrouped-photos">
+        <div v-for="photo in ungroupedPhotos" :key="photo.id">
+          <PhotoThumb :url="photo.thumbnailUrl" :alt="photo.fileName" size="sm" />
+          <button type="button" class="button button-small" :disabled="controlsBusy || analysisStarting"
+            :aria-label="`${photo.fileName} 삭제`" @click="removePhoto(photo.id, photo.fileName)">삭제</button>
+        </div>
+      </div>
+    </section>
   </template>
 
   <template v-if="state === 'ready' && batch?.editable">
-    <NoticeBar :notice="notice" @close="notice = null" />
     <p v-if="placesError" class="small text-error">
       장소 목록을 불러오지 못했어요.
       <button type="button" class="link-button" @click="loadPlaces">다시 불러오기</button>
     </p>
 
-    <div v-if="selected.size > 0" class="selection-bar" role="region" aria-label="선택한 사진 이동">
-      <strong>{{ selected.size }}장 선택됨</strong>
-      <label class="field field-inline">
-        <span class="sr-only">옮길 초안</span>
-        <select v-model="moveTarget" :disabled="moving">
-          <option value="">옮길 초안 고르기</option>
-          <option
-            v-for="draft in openDrafts"
-            :key="draft.id"
-            :value="draft.id"
-            :disabled="movableInto(draft).length === 0"
-          >
-            초안 {{ drafts.indexOf(draft) + 1 }} (사진 {{ draft.photos.length }}장)
-          </option>
-        </select>
-      </label>
-      <button type="button" class="button button-small button-primary" :disabled="moveTarget === '' || moving" @click="moveToSelectedTarget">
-        이동
-      </button>
-      <button type="button" class="button button-small" :disabled="moving" @click="splitIntoNewDraft">새 초안으로 분리</button>
-      <button type="button" class="link-button" :disabled="moving" @click="selected = new Set()">선택 해제</button>
-    </div>
+    <Transition name="move-panel">
+      <section v-if="selected.size > 0" class="move-panel" role="region" aria-label="선택한 사진 옮기기">
+        <header class="move-panel-head">
+          <strong>사진 {{ selected.size }}장 선택</strong>
+          <button type="button" class="link-button" :disabled="controlsBusy" @click="selected = new Set()">선택 해제</button>
+        </header>
+        <p class="move-panel-help">어느 초안으로 옮길까요?</p>
+        <div class="move-targets">
+          <button v-for="draft in moveTargets" :key="draft.id" type="button" class="move-target"
+            :disabled="controlsBusy" @click="moveTo(draft)">
+            <PhotoThumb v-if="draft.photos[0]" :url="draft.photos[0].thumbnailUrl" alt="" size="sm" />
+            <span>
+              <strong>{{ draftTitle(draft, drafts.indexOf(draft)) }}</strong>
+              <small>{{ draftSummary(draft) }}</small>
+            </span>
+          </button>
+          <button type="button" class="move-target move-target-new" :disabled="controlsBusy" @click="splitIntoNewDraft">
+            <span class="move-new-icon" aria-hidden="true">+</span>
+            <span><strong>새 초안</strong><small>따로 나누기</small></span>
+          </button>
+        </div>
+      </section>
+    </Transition>
 
     <StateMessage
       v-if="drafts.length === 0"
       kind="empty"
       title="남은 초안이 없어요"
-      description="방문을 삭제하면 사진과 원본 초안도 함께 지워져요. 다시 기록하려면 사진을 새로 올려 주세요."
+      description="사진을 추가하면 방문 초안이 생겨요."
     >
       <RouterLink to="/upload" class="button">사진 올리기</RouterLink>
     </StateMessage>
 
-    <div class="draft-list">
+    <nav v-if="drafts.length" ref="draftStrip" class="draft-strip" aria-label="방문 초안 선택">
+      <button v-for="(draft, index) in drafts" :key="draft.id" type="button"
+        :data-draft="draft.id" :aria-pressed="draft.id === activeDraftId" @click="showDraft(draft.id)">
+        <PhotoThumb v-if="draft.photos[0]" :url="draft.photos[0].thumbnailUrl" alt="" size="sm" />
+        <span><strong>{{ draftTitle(draft, index) }}</strong>
+          <small>{{ draftSummary(draft) }}<template v-if="draft.status !== 'OPEN'"> · 확정</template></small>
+        </span>
+      </button>
+    </nav>
+    <p v-if="drafts.length > 1" class="small muted draft-swipe-hint">
+      {{ activeIndex + 1 }} / {{ drafts.length }} · 카드를 좌우로 밀어 다른 초안을 볼 수 있어요
+    </p>
+    <div class="draft-list" @touchstart.passive="onSwipeStart" @touchend.passive="onSwipeEnd">
       <DraftCard
         v-for="(draft, index) in drafts"
+        v-show="activeDraftId === draft.id"
+        :active="activeDraftId === draft.id"
         :key="`${draft.id}-${resetTokens[draft.id] ?? 0}`"
         :draft="draft"
         :index="index"
         :places="places"
         :selected-ids="selected"
         :movable-count="draft.status === 'OPEN' ? movableInto(draft).length : 0"
-        :busy="busyIds.has(draft.id) || moving"
+        :busy="busyIds.has(draft.id) || controlsBusy"
+        :photo-deletion-disabled="analysisActive || analysisStarting"
+        @remove-photo="removePhoto"
         @toggle-photo="togglePhoto"
         @move-here="moveTo(draft)"
         @save="(fields, version) => save(draft, fields, version)"
         @confirm="(fields, version) => confirm(draft, fields, version)"
         @delete="remove(draft)"
         @place-created="onPlaceCreated"
+        @place-removed="places = places.filter((place) => place.id !== $event)"
         @dirty-change="onDirtyChange(draft.id, $event)"
       />
     </div>
 
     <div v-if="hasPhotos" class="actions">
-      <button type="button" class="button" :disabled="moving" @click="addDraft">새 초안 만들기</button>
       <RouterLink v-if="confirmedCount > 0" to="/timeline" class="button">타임라인 보기</RouterLink>
     </div>
+    <!-- Keeps the bottom of the open card reachable above the floating panel. -->
+    <div v-if="selected.size > 0" class="move-panel-spacer" aria-hidden="true"></div>
   </template>
 </template>
+
+<style scoped>
+.draft-analysis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.draft-analysis-head h2 { margin: 0; }
+.draft-add-photos { position: relative; }
+.draft-add-photos:focus-within { outline: 2px solid var(--primary); }
+.draft-add-photos:has(:disabled) { opacity: .55; }
+.draft-strip {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 3px 3px 10px;
+  margin-bottom: 8px;
+  scroll-snap-type: x proximity;
+}
+.draft-strip button {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  max-width: 80%;
+  padding: 8px 12px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+  scroll-snap-align: start;
+}
+.draft-strip button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.draft-strip button span { min-width: 0; }
+.draft-strip button strong, .draft-strip button small { display: block; overflow-wrap: anywhere; }
+.move-panel {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 10px);
+  width: min(calc(100% - 24px), 560px);
+  transform: translateX(-50%);
+  padding: 14px 14px 12px;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 12px 36px rgba(20, 28, 40, .18), 0 0 0 1px var(--divider);
+}
+.move-panel-spacer { height: 150px; }
+.move-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.move-panel-head strong { font-size: 15px; }
+.move-panel-help { margin: 2px 0 10px; color: var(--text-3); font-size: 13px; }
+.move-targets { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scroll-snap-type: x proximity; }
+.move-target {
+  display: flex; flex: 0 0 auto; align-items: center; gap: 8px; max-width: 220px; padding: 8px 12px 8px 8px;
+  border: 1px solid var(--divider); border-radius: 14px; background: var(--fill); color: var(--text);
+  text-align: left; scroll-snap-align: start; transition: transform .12s, border-color .12s;
+}
+.move-target:not(:disabled):active { transform: scale(.97); }
+.move-target:not(:disabled):hover { border-color: var(--primary); }
+.move-target:disabled { opacity: .45; }
+.move-target span { min-width: 0; }
+.move-target strong, .move-target small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.move-target strong { font-size: 14px; }
+.move-target small { color: var(--text-3); font-size: 12px; }
+.move-target-new { border-style: dashed; background: var(--card); }
+.move-new-icon {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
+  background: var(--primary-soft); color: var(--primary); font-size: 22px; font-weight: 600;
+}
+.move-panel-enter-active, .move-panel-leave-active { transition: opacity .18s, transform .18s; }
+.move-panel-enter-from, .move-panel-leave-to { opacity: 0; transform: translate(-50%, 12px); }
+.draft-swipe-hint { margin: -4px 0 8px; }
+.ungrouped-photos { display: flex; flex-wrap: wrap; gap: 12px; }
+.ungrouped-photos > div { display: grid; gap: 4px; }
+.draft-list { grid-template-columns: minmax(0, 1fr); }
+</style>

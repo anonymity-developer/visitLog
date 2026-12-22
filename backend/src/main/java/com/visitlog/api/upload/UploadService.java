@@ -70,18 +70,14 @@ public class UploadService {
     private record StoredFile(AcceptedFile file, String storageKey, String thumbnailKey) {
     }
 
+    private record Validation(List<AcceptedFile> accepted, List<RejectedFile> rejected) {
+    }
+
     public UploadResult upload(CurrentUser user, String idempotencyKey, List<MultipartFile> files, boolean imageAnalysis) {
         String key = idempotencyKey == null ? null : idempotencyKey.trim();
         if (key == null || key.isEmpty() || key.length() > KEY_MAX) {
             throw ApiException.validation("Idempotency-Key 헤더(1~100자)가 필요합니다.");
         }
-        if (files == null || files.isEmpty()) {
-            throw ApiException.validation("photos 파일이 1개 이상 필요합니다.");
-        }
-        if (files.size() > MAX_FILES) {
-            throw ApiException.validation("한 번에 최대 " + MAX_FILES + "장까지 올릴 수 있습니다.");
-        }
-
         List<byte[]> contents = readAll(files);
         String requestHash = requestHash(contents);
 
@@ -90,6 +86,123 @@ public class UploadService {
             return replay(user.id(), existing.get(), requestHash, imageAnalysis);
         }
 
+        Validation validation = inspect(files, contents);
+        List<StoredFile> stored = new ArrayList<>();
+        try {
+            for (AcceptedFile file : validation.accepted()) {
+                stored.add(store(user.id(), file, contents.get(file.index())));
+            }
+            UploadResponse response = tx.execute(status -> persist(user.id(), key, requestHash, stored,
+                    validation.rejected(), imageAnalysis));
+            return new UploadResult(response, true);
+        } catch (DuplicateKeyException e) {
+            // A concurrent request with the same key won the race; answer as a replay of that batch.
+            deleteQuietly(stored);
+            BatchRow winner = findBatch(user.id(), key).orElseThrow(() -> e);
+            return replay(user.id(), winner, requestHash, imageAnalysis);
+        } catch (Throwable e) {
+            // Includes Errors such as OutOfMemoryError: written files are removed, then the original is rethrown.
+            deleteQuietly(stored);
+            throw e;
+        }
+    }
+
+    public List<PhotoDto> listPhotos(CurrentUser user, long batchId) {
+        getBatch(user, batchId);
+        return photos.byBatch(user.id(), batchId);
+    }
+
+    public UploadResponse appendPhotos(CurrentUser user, long batchId, List<MultipartFile> files) {
+        getBatch(user, batchId);
+        List<byte[]> contents = readAll(files);
+        Validation validation = inspect(files, contents);
+        List<StoredFile> stored = new ArrayList<>();
+        try {
+            for (AcceptedFile file : validation.accepted()) {
+                stored.add(store(user.id(), file, contents.get(file.index())));
+            }
+            return tx.execute(status -> {
+                // The revision check locks the batch until the new photos and job commit together.
+                jobs.enqueueNext(user.id(), batchId);
+                record PhotoLimits(int count, long bytes, int nextOrder) {
+                }
+                PhotoLimits existing = jdbc.sql("""
+                        SELECT COUNT(*), COALESCE(SUM(size_bytes), 0), COALESCE(MAX(upload_order), -1) + 1
+                        FROM photo WHERE batch_id = :b AND user_id = :u
+                        """).param("b", batchId).param("u", user.id())
+                        .query((rs, row) -> new PhotoLimits(rs.getInt(1), rs.getLong(2), rs.getInt(3))).single();
+                if (existing.count() + stored.size() > MAX_FILES) {
+                    throw ApiException.validation("한 업로드에 최대 " + MAX_FILES + "장까지 보관할 수 있습니다.");
+                }
+                if (existing.bytes() + validation.accepted().stream().mapToLong(AcceptedFile::size).sum()
+                        > MAX_REQUEST_BYTES) {
+                    throw ApiException.payloadTooLarge("한 업로드의 사진 전체는 60MB를 넘을 수 없습니다.");
+                }
+                List<PhotoDto> accepted = insertPhotos(user.id(), batchId, stored, existing.nextOrder(), Inputs.nowUtc());
+                jdbc.sql("UPDATE upload_batch SET image_hints_paused = TRUE WHERE id = :b AND user_id = :u")
+                        .param("b", batchId).param("u", user.id()).update();
+                clearProposals(batchId);
+                return new UploadResponse(batchId, accepted, validation.rejected(), List.of());
+            });
+        } catch (Throwable e) {
+            deleteQuietly(stored);
+            throw e;
+        }
+    }
+
+    public void deletePhoto(CurrentUser user, long batchId, long photoId) {
+        record Removal(String storageKey, String thumbnailKey, Long draftId, int version, String draftStatus) {
+        }
+        Removal removed = tx.execute(status -> {
+            jobs.lockIdleBatch(user.id(), batchId);
+            Removal photo = jdbc.sql("""
+                    SELECT p.storage_key, p.thumbnail_key, d.id, d.version, d.status
+                    FROM photo p LEFT JOIN draft_photo dp ON dp.photo_id = p.id
+                    LEFT JOIN visit_draft d ON d.id = dp.draft_id AND d.user_id = p.user_id AND d.batch_id = p.batch_id
+                    WHERE p.id = :p AND p.batch_id = :b AND p.user_id = :u
+                    """).param("p", photoId).param("b", batchId).param("u", user.id())
+                    .query((rs, row) -> new Removal(rs.getString(1), rs.getString(2), rs.getObject(3, Long.class),
+                            rs.getInt(4), rs.getString(5))).optional().orElseThrow(ApiException::notFound);
+            if (photo.draftId() != null) {
+                if (!"OPEN".equals(photo.draftStatus())) {
+                    throw ApiException.draftConfirmed();
+                }
+                int updated = jdbc.sql("""
+                        UPDATE visit_draft SET version = version + 1, group_edited = TRUE, updated_at = :now
+                        WHERE id = :d AND user_id = :u AND status = 'OPEN' AND version = :v
+                        """).param("now", Inputs.nowUtc()).param("d", photo.draftId())
+                        .param("u", user.id()).param("v", photo.version()).update();
+                if (updated == 0) {
+                    throw ApiException.versionConflict();
+                }
+                jdbc.sql("DELETE FROM draft_photo WHERE photo_id = :p AND draft_id = :d")
+                        .param("p", photoId).param("d", photo.draftId()).update();
+            }
+            jdbc.sql("DELETE FROM photo WHERE id = :p AND batch_id = :b AND user_id = :u")
+                    .param("p", photoId).param("b", batchId).param("u", user.id()).update();
+            if (photo.draftId() != null) {
+                // Removing the last photo leaves nothing to confirm, so the draft goes with it.
+                jdbc.sql("""
+                        DELETE FROM visit_draft
+                        WHERE id = :d AND user_id = :u AND status = 'OPEN'
+                          AND NOT EXISTS (SELECT 1 FROM draft_photo dp WHERE dp.draft_id = :d)
+                        """).param("d", photo.draftId()).param("u", user.id()).update();
+            }
+            clearProposals(batchId);
+            return photo;
+        });
+        storage.deleteQuietly(removed.storageKey());
+        storage.deleteQuietly(removed.thumbnailKey());
+    }
+
+    private void clearProposals(long batchId) {
+        jdbc.sql("""
+                UPDATE analysis_job SET proposal = NULL, proposed_drafts = 0
+                WHERE batch_id = :b AND proposal IS NOT NULL
+                """).param("b", batchId).update();
+    }
+
+    private Validation inspect(List<MultipartFile> files, List<byte[]> contents) {
         List<AcceptedFile> accepted = new ArrayList<>();
         List<RejectedFile> rejected = new ArrayList<>();
         for (int i = 0; i < files.size(); i++) {
@@ -104,24 +217,7 @@ public class UploadService {
         if (accepted.isEmpty()) {
             throw ApiException.validation("접수할 수 있는 이미지가 없습니다.", rejected);
         }
-
-        List<StoredFile> stored = new ArrayList<>();
-        try {
-            for (AcceptedFile file : accepted) {
-                stored.add(store(user.id(), file, contents.get(file.index())));
-            }
-            UploadResponse response = tx.execute(status -> persist(user.id(), key, requestHash, stored, rejected, imageAnalysis));
-            return new UploadResult(response, true);
-        } catch (DuplicateKeyException e) {
-            // A concurrent request with the same key won the race; answer as a replay of that batch.
-            deleteQuietly(stored);
-            BatchRow winner = findBatch(user.id(), key).orElseThrow(() -> e);
-            return replay(user.id(), winner, requestHash, imageAnalysis);
-        } catch (Throwable e) {
-            // Includes Errors such as OutOfMemoryError: written files are removed, then the original is rethrown.
-            deleteQuietly(stored);
-            throw e;
-        }
+        return new Validation(accepted, rejected);
     }
 
     public BatchDto getBatch(CurrentUser user, long batchId) {
@@ -164,8 +260,15 @@ public class UploadService {
                 .param("s", "QUEUED")
                 .param("now", now)
                 .param("image", imageAnalysis));
+        List<PhotoDto> acceptedPhotos = insertPhotos(userId, batchId, stored, 0, now);
+        jobs.enqueueFirst(batchId);
+        return new UploadResponse(batchId, acceptedPhotos, rejected, List.of());
+    }
+
+    private List<PhotoDto> insertPhotos(long userId, long batchId, List<StoredFile> stored, int startOrder,
+                                        LocalDateTime now) {
         List<PhotoDto> acceptedPhotos = new ArrayList<>();
-        int order = 0;
+        int order = startOrder;
         for (StoredFile file : stored) {
             ImageInspector.Inspected image = file.file().image();
             long photoId = Db.insert(jdbc.sql("""
@@ -188,8 +291,7 @@ public class UploadService {
                     null, null, false));
             order++;
         }
-        jobs.enqueueFirst(batchId);
-        return new UploadResponse(batchId, acceptedPhotos, rejected, List.of());
+        return acceptedPhotos;
     }
 
     /** Same key: identical files replay the batch (200), anything else is 409. */
@@ -235,6 +337,12 @@ public class UploadService {
     }
 
     private static List<byte[]> readAll(List<MultipartFile> files) {
+        if (files == null || files.isEmpty()) {
+            throw ApiException.validation("photos 파일이 1개 이상 필요합니다.");
+        }
+        if (files.size() > MAX_FILES) {
+            throw ApiException.validation("한 번에 최대 " + MAX_FILES + "장까지 올릴 수 있습니다.");
+        }
         List<byte[]> contents = new ArrayList<>(files.size());
         long total = 0;
         for (MultipartFile file : files) {

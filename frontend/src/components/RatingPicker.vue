@@ -5,7 +5,7 @@ const rating = defineModel<number | null>({ required: true })
 
 <template>
   <fieldset class="rating" :disabled="disabled">
-    <legend>내 별점 <em class="optional">선택</em></legend>
+    <legend>내 별점</legend>
     <div class="choices">
       <label v-for="score in 5" :key="score" class="choice">
         <input v-model="rating" :name="name" type="radio" :value="score" :aria-label="`${score}점`" />
