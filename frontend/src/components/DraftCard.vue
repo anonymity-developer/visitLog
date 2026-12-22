@@ -228,7 +228,7 @@ function revert() {
       </div>
 
       <div class="field">
-        <label :for="fieldId('place')">위치</label>
+        <label :for="fieldId('place')">장소</label>
         <PlacePicker
           v-model="form.placeId"
           :draft-id="draft.id"
@@ -245,7 +245,7 @@ function revert() {
         <span>날씨</span>
         <WeatherLabel v-if="weatherMatchesSavedLocation && draftWeather" :weather="draftWeather" />
         <small v-else class="muted">{{
-          !form.localDate || !form.placeId ? '날짜와 위치가 필요해요.'
+          !form.localDate || !form.placeId ? '날짜와 장소가 필요해요.'
             : weatherMatchesSavedLocation ? '날씨 정보 없음'
               : '날짜와 좌표가 있는 장소를 저장하면 날씨를 조회해요.'
         }}</small>
@@ -263,7 +263,7 @@ function revert() {
       <p v-if="missingForConfirm.length" class="small muted">확정하려면 {{ missingForConfirm.join(', ') }}이 필요해요.</p>
 
       <!-- Confirm also saves pending edits, so a draft never needs saving first. -->
-      <div class="draft-actions">
+      <div class="form-actions">
         <button type="button" class="button" :disabled="!dirty || busy" @click="revert">취소</button>
         <button type="submit" class="button" :disabled="!dirty || busy">임시저장</button>
         <button type="button" class="button button-primary" :disabled="!canConfirm" @click="confirm">확정</button>
@@ -293,8 +293,6 @@ function revert() {
 .draft-form .form-grid { align-items: start; }
 .draft-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .draft-time-clear { padding: 0; font-size: 13px; line-height: inherit; }
-.draft-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 20px; }
-.draft-actions .button { width: 100%; }
 @media (max-width: 420px) {
   .draft-form .form-grid { grid-template-columns: minmax(0, 1fr); }
 }

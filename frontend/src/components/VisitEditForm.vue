@@ -44,17 +44,17 @@ function save() {
     <h2 :id="fieldId('form-title')" class="panel-title">방문 수정</h2>
     <div class="form-grid">
       <label class="field" :for="fieldId('date')">
-        <span>방문 날짜 <em class="optional">선택, 비우면 날짜 미상</em></span>
+        <span>방문 날짜</span>
         <input :id="fieldId('date')" ref="dateInput" v-model="form.localDate" type="date" :disabled="busy" />
       </label>
       <label class="field" :for="fieldId('time')">
-        <span>시각 <em class="optional">선택</em></span>
+        <span>시각</span>
         <input :id="fieldId('time')" v-model="form.localTime" type="time" :disabled="busy" />
       </label>
     </div>
 
     <div class="field">
-      <label :for="fieldId('place')">장소 <em class="optional">선택, 비우면 장소 미정</em></label>
+      <label :for="fieldId('place')">장소</label>
       <PlacePicker
         v-model="form.placeId"
         :input-id="fieldId('place')"
@@ -72,7 +72,7 @@ function save() {
     </label>
     <RatingPicker v-model="form.rating" :name="fieldId('rating')" :disabled="busy" />
     <label class="field" :for="fieldId('note')">
-      <span>소감 <em class="optional">선택</em></span>
+      <span>소감</span>
       <textarea :id="fieldId('note')" v-model="form.note" rows="3" maxlength="1000" :disabled="busy"></textarea>
     </label>
 
@@ -83,9 +83,9 @@ function save() {
       </span>
     </div>
 
-    <div class="actions">
-      <button type="submit" class="button button-primary" :disabled="!dirty || busy">{{ saving ? '저장 중…' : '저장' }}</button>
+    <div class="form-actions">
       <button type="button" class="button" :disabled="busy" @click="emit('cancel')">취소</button>
+      <button type="submit" class="button button-primary" :disabled="!dirty || busy">{{ saving ? '저장 중…' : '수정' }}</button>
     </div>
   </form>
 </template>

@@ -29,7 +29,11 @@ const dirty = computed(() =>
   form.mood !== (journal.value?.mood ?? null),
 )
 /** Title and mood are required; the body is optional. */
-const hasContent = computed(() => Boolean(form.title.trim() && form.mood))
+const missing = computed(() => [
+  ...(form.mood ? [] : ['오늘의 감정']),
+  ...(form.title.trim() ? [] : ['제목']),
+])
+const hasContent = computed(() => missing.value.length === 0)
 function fill(record: Journal | null) {
   journal.value = record
   form.title = record?.title ?? ''
@@ -140,7 +144,10 @@ onBeforeUnmount(() => controller?.abort())
   <div v-else class="day-layout">
     <DayPhotoCarousel :visits="visits" />
     <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
-      <h2 class="panel-title">일기</h2>
+      <div class="form-head">
+        <h2 class="panel-title">{{ journal ? '일기 수정' : '일기 쓰기' }}</h2>
+        <button v-if="journal" type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
+      </div>
       <fieldset :disabled="busy !== null" class="journal-fields">
         <fieldset class="mood-group">
           <legend class="journal-label">오늘의 감정 <em class="optional">필수</em></legend>
@@ -160,15 +167,20 @@ onBeforeUnmount(() => controller?.abort())
           <textarea v-model="form.body" rows="6" maxlength="4000" placeholder="기억하고 싶은 장면이나 마음을 적어 보세요."></textarea>
         </label>
       </fieldset>
-      <p v-if="dirty && !hasContent" class="small muted">오늘의 감정과 제목을 입력하면 저장할 수 있어요.</p>
-      <p v-if="notice" class="muted" role="status">{{ notice }}</p>
-      <p v-if="failure" class="text-error" role="alert">{{ failure }}</p>
-      <div class="actions">
+      <div v-if="conflict" class="notice" data-kind="error" role="alert">
+        <span>
+          {{ failure }}
+          <button type="button" class="link-button" :disabled="busy !== null" @click="(!dirty || windowConfirmReload()) && load()">최신 일기 불러오기</button>
+        </span>
+      </div>
+      <p v-else-if="failure" class="small text-error" role="alert">{{ failure }}</p>
+      <p v-if="notice" class="small muted" role="status">{{ notice }}</p>
+      <p v-if="missing.length" class="small muted">저장하려면 {{ missing.join(', ') }}이 필요해요.</p>
+      <div class="form-actions">
+        <button type="button" class="button" :disabled="!dirty || busy !== null" @click="fill(journal)">취소</button>
         <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null">
           {{ busy === 'save' ? '저장 중…' : journal ? '수정' : '저장' }}
         </button>
-        <button v-if="journal" type="button" class="button" :disabled="busy !== null" @click="persist('delete')">삭제</button>
-        <button v-if="conflict" type="button" class="button" @click="(!dirty || windowConfirmReload()) && load()">최신 일기 불러오기</button>
       </div>
     </form>
 
@@ -185,7 +197,7 @@ onBeforeUnmount(() => controller?.abort())
 .day-date .button { flex: none; }
 .moods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 .journal-fields, .mood-group { border: 0; padding: 0; margin: 0; min-width: 0; }
-.mood-group { margin-bottom: 1rem; }
+.mood-group { margin: 20px 0 0; }
 .mood-group legend { padding: 0; margin-bottom: 8px; }
 /* Same label style as the 제목·내용 fields below. */
 .journal-label { color: var(--text-2); font-size: 14px; font-weight: 600; }

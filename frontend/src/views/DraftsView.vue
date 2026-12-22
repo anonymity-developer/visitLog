@@ -407,8 +407,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page-head">
-    <p class="crumb"><RouterLink to="/upload">사진 올리기</RouterLink> / 업로드 #{{ batchId }}</p>
-    <h1>방문 초안</h1>
+    <h1 class="sr-only">방문 초안</h1>
     <p v-if="batch?.editable">
       사진 {{ batch.photoCount }}장 · 편집 중 {{ openDrafts.length }}개 · 확정 {{ confirmedCount }}개
     </p>

@@ -212,7 +212,6 @@ onBeforeUnmount(() => (unmounted = true))
 
   <template v-else-if="visit">
     <section class="page-head">
-      <p class="crumb"><RouterLink to="/timeline">타임라인</RouterLink> / 방문 #{{ visit.id }}</p>
       <h1 :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</h1>
       <p>{{ formatLocalDate(visit.localDate) }} · {{ formatLocalTime(visit.localTime) }}</p>
       <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" :region="visit.place?.name" full />
