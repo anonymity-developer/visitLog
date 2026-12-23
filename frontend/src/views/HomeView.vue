@@ -4,14 +4,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
 import { listOpenUploads } from '../api/uploads'
-import { listMapPins, listVisits } from '../api/visits'
+import { getRecordSummary, listMapPins, type RecordSummary } from '../api/visits'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitCalendar from '../components/VisitCalendar.vue'
 import StarScore from '../components/ui/StarScore.vue'
-import { formatShortDate, toIsoDate } from '../composables/dateFormat'
+import { formatShortDate } from '../composables/dateFormat'
 import { useAutoRail } from '../composables/useAutoRail'
-import type { MapPin as PlacePin, OpenUpload, Visit } from '../types/api'
+import type { MapPin as PlacePin, OpenUpload } from '../types/api'
 
 interface RecentVisit {
   id: number
@@ -26,7 +26,7 @@ const router = useRouter()
 const visits = ref<RecentVisit[]>([])
 const pins = ref<PlacePin[]>([])
 const status = ref<'loading' | 'ready' | 'error'>('loading')
-const month = ref<Visit[] | null>(null)
+const summary = ref<RecordSummary | null>(null)
 const openUploads = ref<OpenUpload[]>([])
 const ACTIVE = ['QUEUED', 'RUNNING', 'RETRY_WAIT']
 // One card: analysis in progress first, then a failed upload, then drafts left to confirm.
@@ -41,26 +41,11 @@ const pendingLink = computed(() => pending.value && (pending.value.status !== 'R
 const controller = new AbortController()
 let poll: number | undefined
 
-const now = new Date()
-const monthLabel = `${now.getMonth() + 1}월`
-
-const summary = computed(() => {
-  if (!month.value) return null
-  const places = new Set(month.value.map((visit) => visit.place?.id ?? `v${visit.id}`))
-  const ratings = month.value.map((visit) => visit.rating).filter((rating): rating is number => typeof rating === 'number')
-  return {
-    visits: month.value.length,
-    places: places.size,
-    photos: month.value.reduce((sum, visit) => sum + visit.photos.length, 0),
-    rating: ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : null,
-  }
-})
 
 const photoVisits = computed(() => visits.value.filter((visit) => visit.coverThumbnailUrl))
 /**
  * The places the user went back to most, from the map pins (places with coordinates only).
- * Ties go to the place visited most recently. A row opens that place's latest record,
- * whose page lists the other records at the same place.
+ * Ties go to the place visited most recently. A row opens the place page (all records there).
  */
 const frequentPlaces = computed(() => pins.value
   .map((pin) => {
@@ -90,14 +75,13 @@ function openDay(date: string) {
 async function loadVisits() {
   status.value = 'loading'
   try {
-    const [recent, thisMonth, places] = await Promise.all([
+    const [recent, totals, places] = await Promise.all([
       apiRequest<RecentVisit[]>('GET', '/visits/recent', { signal: controller.signal }),
-      listVisits({ from: toIsoDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: toIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }, controller.signal)
-        .catch(() => null),
+      getRecordSummary(controller.signal).catch(() => null),
       listMapPins({}, controller.signal).catch(() => []),
     ])
     visits.value = recent
-    month.value = thisMonth
+    summary.value = totals
     pins.value = places
     status.value = 'ready'
   } catch {
@@ -135,24 +119,19 @@ onBeforeUnmount(() => {
     <Search :size="18" aria-hidden="true" /> 내 기록에서 무엇을 찾을까요?
   </RouterLink>
 
-  <!-- Monthly summary -->
-  <section aria-labelledby="summary-title">
-  <header class="section-head is-first">
-    <h2 id="summary-title">기록</h2>
-  </header>
+  <!-- All-time totals -->
+  <section class="home-section" aria-labelledby="summary-title">
+  <h2 id="summary-title" class="section-title">내 기록</h2>
   <div class="card summary">
     <p class="summary-title">
-      <template v-if="summary === null">{{ monthLabel }} 기록을 불러오고 있어요</template>
-      <template v-else-if="summary.visits === 0">{{ monthLabel }}엔 아직 기록이 없어요</template>
-      <template v-else>{{ monthLabel }}엔 <em class="tnum">{{ summary.places }}곳</em>을 다녀왔어요</template>
+      <template v-if="summary === null">기록을 불러오고 있어요</template>
+      <template v-else-if="summary.placeCount === 0">아직 쌓인 추억이 없어요</template>
+      <template v-else><em class="tnum">{{ summary.placeCount }}곳</em>의 추억이 쌓였어요</template>
     </p>
     <dl class="summary-stats">
-      <div><dt>기록</dt><dd class="tnum">{{ summary?.visits ?? '–' }}<small>개</small></dd></div>
-      <div><dt>사진</dt><dd class="tnum">{{ summary?.photos ?? '–' }}<small>장</small></dd></div>
-      <div>
-        <dt>내 별점</dt>
-        <dd><StarScore v-if="summary?.rating" :value="summary.rating" :size="16" /><span v-else class="muted">–</span></dd>
-      </div>
+      <div><dt>장소</dt><dd class="tnum">{{ summary?.placeCount ?? '–' }}<small>곳</small></dd></div>
+      <div><dt>사진</dt><dd class="tnum">{{ summary?.photoCount ?? '–' }}<small>장</small></dd></div>
+      <div><dt>일기</dt><dd class="tnum">{{ summary?.journalCount ?? '–' }}<small>편</small></dd></div>
     </dl>
   </div>
   </section>
@@ -175,13 +154,6 @@ onBeforeUnmount(() => {
     <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
   </RouterLink>
 
-  <section class="home-calendar" aria-labelledby="calendar-title">
-    <header class="section-head">
-      <h2 id="calendar-title">캘린더</h2>
-    </header>
-    <VisitCalendar @select="openDay" />
-  </section>
-
   <StateMessage v-if="status === 'loading'" kind="loading" title="최근 기록을 불러오는 중이에요" />
   <StateMessage v-else-if="status === 'error'" kind="error" title="최근 기록을 불러오지 못했어요" @retry="loadVisits" />
 
@@ -193,10 +165,8 @@ onBeforeUnmount(() => {
   </section>
 
   <template v-else>
-    <section v-if="photoVisits.length" aria-labelledby="photos-title">
-      <header class="section-head">
-        <h2 id="photos-title">최근 사진</h2>
-      </header>
+    <section v-if="photoVisits.length" class="home-section" aria-labelledby="photos-title">
+      <h2 id="photos-title" class="section-title">최근 기록</h2>
       <div class="rail-wrap">
       <div ref="photoRail" class="photo-rail" role="list" aria-roledescription="캐러셀">
         <RouterLink
@@ -221,37 +191,48 @@ onBeforeUnmount(() => {
       </button>
       </div>
     </section>
-
-    <section v-if="frequentPlaces.length" aria-labelledby="frequent-title">
-      <header class="section-head">
-        <h2 id="frequent-title">자주 간 곳</h2>
-      </header>
-      <ul class="cell-list">
-        <li v-for="place in frequentPlaces" :key="place.id">
-          <RouterLink :to="`/visits/${place.latest!.id}`" class="cell">
-            <span class="cell-thumb">
-              <PhotoThumb v-if="place.cover" :url="place.cover" alt="" size="sm" />
-              <span v-else class="cell-icon"><MapPin :size="20" aria-hidden="true" /></span>
-            </span>
-            <span class="cell-main">
-              <span class="cell-title">{{ place.name }}</span>
-              <span class="cell-sub tnum">
-                기록 {{ place.count }}개<template v-if="place.latest!.localDate"> · 최근 {{ formatShortDate(place.latest!.localDate) }}</template>
-              </span>
-            </span>
-            <StarScore v-if="place.rating" :value="place.rating" />
-            <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
-          </RouterLink>
-        </li>
-      </ul>
-    </section>
   </template>
+
+  <section class="home-section" aria-labelledby="calendar-title">
+    <div class="section-bar">
+      <h2 id="calendar-title" class="section-title">달력</h2>
+      <p class="home-legend">
+        <span><i class="home-ring"></i>기록</span>
+        <span>😊 일기</span>
+      </p>
+    </div>
+    <VisitCalendar hide-legend @select="openDay" />
+  </section>
+
+  <section v-if="status === 'ready' && frequentPlaces.length" class="home-section" aria-labelledby="frequent-title">
+    <h2 id="frequent-title" class="section-title">자주 간 곳</h2>
+    <ul class="cell-list">
+      <li v-for="place in frequentPlaces" :key="place.id">
+        <RouterLink :to="`/places/${place.id}`" class="cell">
+          <span class="cell-thumb">
+            <PhotoThumb v-if="place.cover" :url="place.cover" alt="" size="sm" />
+            <span v-else class="cell-icon"><MapPin :size="20" aria-hidden="true" /></span>
+          </span>
+          <span class="cell-main">
+            <span class="cell-title">{{ place.name }}</span>
+            <span class="cell-sub tnum">
+              기록 {{ place.count }}개<template v-if="place.latest!.localDate"> · 최근 {{ formatShortDate(place.latest!.localDate) }}</template>
+            </span>
+          </span>
+          <StarScore v-if="place.rating" :value="place.rating" />
+          <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
+        </RouterLink>
+      </li>
+    </ul>
+  </section>
 </template>
 
 <style scoped>
-.home-search { margin: 4px 0 16px; }
-/* Sits right under the page title, like the first block of the other tabs. */
-.section-head.is-first { margin-top: 12px; }
+.home-search { margin: 4px 0 0; }
+.home-section { margin-top: 28px; }
+.home-legend { display: flex; gap: 12px; margin: 0; color: var(--text-3); font-size: 13px; }
+.home-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.home-ring { display: inline-block; width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--primary); }
 .summary { padding: 24px 20px 20px; }
 .summary-title { margin: 0 0 20px; font-size: 22px; font-weight: 700; line-height: 1.4; letter-spacing: -.03em; }
 .summary-title em { font-style: normal; color: var(--primary); }
@@ -261,7 +242,6 @@ onBeforeUnmount(() => {
 .summary-stats dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
 .summary-stats small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--text-2); }
 
-.home-calendar { margin-bottom: 12px; }
 .pending { display: flex; align-items: center; gap: 14px; padding: 16px 16px 16px 18px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
 .pending-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
 .pending-icon[data-kind="error"] { background: var(--red-soft); color: var(--red); }
