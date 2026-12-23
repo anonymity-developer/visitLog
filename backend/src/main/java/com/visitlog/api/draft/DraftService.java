@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.visitlog.api.ai.VisitTagging;
 import com.visitlog.api.analysis.PhotoMetadata;
 import com.visitlog.api.analysis.VisitGrouper;
 import com.visitlog.api.common.ApiException;
@@ -63,9 +64,11 @@ public class DraftService {
     private final PlaceService places;
     private final VisitService visits;
     private final VisitGrouper grouper;
+    private final VisitTagging tagging;
 
     public DraftService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
-                        PlaceService places, VisitService visits, VisitGrouper grouper) {
+                        PlaceService places, VisitService visits, VisitGrouper grouper, VisitTagging tagging) {
+        this.tagging = tagging;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactionManager);
         this.photos = photos;
@@ -393,6 +396,8 @@ public class DraftService {
                         .param("n", draft.note(), Types.VARCHAR)
                         .param("rating", draft.rating(), Types.INTEGER)
                         .param("now", Inputs.nowUtc()));
+                // AI search indexing is queued with the visit; the worker calls the model later, outside this tx.
+                tagging.queueNew(id);
                 record Link(long photoId, int order) {
                 }
                 List<Link> links = jdbc.sql("""

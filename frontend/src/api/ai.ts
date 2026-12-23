@@ -1,0 +1,21 @@
+import type { AiCapabilities, JournalDraft, SearchInterpretation } from '../types/ai'
+import { apiRequest } from './client'
+
+const DISABLED: AiCapabilities = { search: false, vectorSearch: false, journalDraft: false }
+let capabilities: Promise<AiCapabilities> | null = null
+
+/** AI availability, fetched once per session. A failed check hides AI controls and is retried next call. */
+export function getAiCapabilities(): Promise<AiCapabilities> {
+  capabilities ??= apiRequest<AiCapabilities>('GET', '/ai/capabilities').catch(() => {
+    capabilities = null
+    return DISABLED
+  })
+  return capabilities
+}
+
+export const interpretSearch = (q: string, signal?: AbortSignal) =>
+  apiRequest<SearchInterpretation>('GET', '/search/interpret', { query: { q }, signal })
+
+/** Draft only; the server does not save it. */
+export const draftJournal = (localDate: string, signal?: AbortSignal) =>
+  apiRequest<JournalDraft>('POST', `/journals/${localDate}/draft`, { signal })

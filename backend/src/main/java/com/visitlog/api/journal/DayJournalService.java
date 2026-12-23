@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.visitlog.api.ai.QueryInterpreter;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.Inputs;
 import com.visitlog.api.common.PageQuery;
@@ -70,15 +71,19 @@ public class DayJournalService {
         return jdbc.sql(sql.append(" ORDER BY local_date").toString()).params(params).query(Journal::map).list();
     }
 
-    PageQuery.Page<Journal> page(long userId, PageQuery page, String cursor, String from, String to) {
+    PageQuery.Page<Journal> page(long userId, PageQuery page, String cursor, String from, String to, String q) {
         DateRange range = range(from, to);
-        String scope = "journals|" + userId + "|" + range.from() + "|" + range.to();
+        String query = QueryInterpreter.normalize(q);
+        String scope = "journals|" + userId + "|" + range.from() + "|" + range.to() + "|" + PageQuery.queryScope(query);
         String key = page.key(cursor, scope);
         StringBuilder sql = new StringBuilder(SELECT);
         Map<String, Object> params = new HashMap<>();
         params.put("user", userId);
         params.put("limit", page.limit() + 1);
         appendRange(sql, params, range);
+        if (query != null) {
+            appendSearch(sql, params, query);
+        }
         if (key != null) {
             if (!key.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
                 throw PageQuery.invalidCursor();
@@ -91,6 +96,12 @@ public class DayJournalService {
         boolean hasMore = rows.size() > page.limit();
         List<Journal> items = hasMore ? rows.subList(0, page.limit()) : rows;
         return new PageQuery.Page<>(items, hasMore ? page.cursor(scope, items.getLast().localDate()) : null);
+    }
+
+    /** Title or body containing the text (case-insensitive, LIKE wildcards escaped). */
+    private static void appendSearch(StringBuilder sql, Map<String, Object> params, String query) {
+        params.put("q", PageQuery.likePattern(query));
+        sql.append(" AND (LOWER(title) LIKE :q ESCAPE '!' OR LOWER(body) LIKE :q ESCAPE '!')");
     }
 
     private static void appendRange(StringBuilder sql, Map<String, Object> params, DateRange range) {

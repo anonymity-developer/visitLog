@@ -11,6 +11,10 @@ interface VisitPageQuery extends Pick<VisitQuery, 'from' | 'to'> {
   dates: 'all' | 'unknown'
   limit?: number
   cursor?: string | null
+  /** Search text, trimmed, 1-50 characters; omitted when empty. Results are then ranked by relevance. */
+  q?: string
+  /** false: content text and stored AI tags only, answered without waiting for the model. Default true. */
+  ai?: boolean
 }
 
 export const listVisitPage = (query: VisitPageQuery, signal?: AbortSignal) =>
