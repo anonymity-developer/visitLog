@@ -7,6 +7,8 @@ export interface ConfirmRequest {
   confirmLabel: string
   /** Red confirming button for destructive actions. Default true. */
   danger?: boolean
+  /** Only the confirming button, for notices that need no choice (e.g. "준비 중이에요"). */
+  noticeOnly?: boolean
 }
 
 interface PendingConfirm extends ConfirmRequest {

@@ -46,6 +46,8 @@ function goBack() {
 <template>
   <main v-if="bare" class="shell main is-flush">
     <RouterView />
+    <AppToast />
+    <ConfirmDialog />
   </main>
   <div v-else class="shell">
     <header v-if="!isMap" class="appbar" :class="{ 'is-scrolled': y > 4 }">
