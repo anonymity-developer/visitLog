@@ -21,6 +21,14 @@ public final class UploadDtos {
                            boolean editable, int proposedDraftCount) {
     }
 
+    /**
+     * An upload that still needs the user: analysis running, or photos not yet confirmed into a visit.
+     * {@code pendingPhotoCount} counts those unconfirmed photos; {@code thumbnailUrls} shows up to four of them.
+     */
+    public record OpenBatchDto(long batchId, String status, String createdAt, int photoCount, int pendingPhotoCount,
+                               int processedPhotoCount, int openDraftCount, List<String> thumbnailUrls) {
+    }
+
     /** {@code created} is false for an idempotent replay (HTTP 200 instead of 202). */
     public record UploadResult(UploadResponse response, boolean created) {
     }

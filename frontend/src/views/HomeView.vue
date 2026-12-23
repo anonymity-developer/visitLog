@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, ImagePlus, Loader2, MapPin, Search, Sparkles
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
-import { getUploadBatch } from '../api/uploads'
+import { listOpenUploads } from '../api/uploads'
 import { listMapPins, listVisits } from '../api/visits'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
@@ -11,8 +11,7 @@ import VisitCalendar from '../components/VisitCalendar.vue'
 import StarScore from '../components/ui/StarScore.vue'
 import { formatShortDate, toIsoDate } from '../composables/dateFormat'
 import { useAutoRail } from '../composables/useAutoRail'
-import { useRecentBatches } from '../composables/useRecentBatches'
-import type { MapPin as PlacePin, UploadBatch, Visit } from '../types/api'
+import type { MapPin as PlacePin, OpenUpload, Visit } from '../types/api'
 
 interface RecentVisit {
   id: number
@@ -28,8 +27,17 @@ const visits = ref<RecentVisit[]>([])
 const pins = ref<PlacePin[]>([])
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const month = ref<Visit[] | null>(null)
-const pending = ref<UploadBatch>()
-const { batches } = useRecentBatches()
+const openUploads = ref<OpenUpload[]>([])
+const ACTIVE = ['QUEUED', 'RUNNING', 'RETRY_WAIT']
+// One card: analysis in progress first, then a failed upload, then drafts left to confirm.
+const pending = computed(() => openUploads.value.find((batch) => ACTIVE.includes(batch.status))
+  ?? openUploads.value.find((batch) => batch.status === 'FAILED')
+  ?? openUploads.value[0])
+const pendingDrafts = computed(() => openUploads.value.reduce((sum, batch) => sum + batch.openDraftCount, 0))
+// Several uploads to finish: the upload tab lists them all.
+const pendingLink = computed(() => pending.value && (pending.value.status !== 'READY' || openUploads.value.length === 1)
+  ? `/uploads/${pending.value.batchId}`
+  : '/upload')
 const controller = new AbortController()
 let poll: number | undefined
 
@@ -98,14 +106,13 @@ async function loadVisits() {
 }
 
 async function loadPending() {
-  const results = await Promise.allSettled(
-    batches.value.map(({ batchId }) => getUploadBatch(batchId, controller.signal)),
-  )
+  try {
+    openUploads.value = await listOpenUploads(controller.signal)
+  } catch {
+    return
+  }
   if (controller.signal.aborted) return
-  const available = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
-  pending.value = available.find((batch) => ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(batch.status))
-    ?? available.find((batch) => batch.status === 'FAILED' || batch.openDraftCount > 0)
-  if (available.some((batch) => ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(batch.status))) {
+  if (openUploads.value.some((batch) => ACTIVE.includes(batch.status))) {
     poll = window.setTimeout(loadPending, 3000)
   }
 }
@@ -151,14 +158,15 @@ onBeforeUnmount(() => {
   </section>
 
   <!-- Upload in progress or drafts to finish -->
-  <RouterLink v-if="pending" :to="`/uploads/${pending.batchId}`" class="pending press">
+  <RouterLink v-if="pending" :to="pendingLink" class="pending press">
     <span class="pending-icon" :data-kind="pending.status === 'FAILED' ? 'error' : 'info'">
       <Loader2 v-if="isAnalyzing" class="spin" :size="20" aria-hidden="true" />
       <Sparkles v-else :size="20" aria-hidden="true" />
     </span>
     <span class="pending-text">
       <strong v-if="pending.status === 'FAILED'">다시 확인할 사진이 있어요</strong>
-      <strong v-else-if="pending.status === 'READY'">확정할 기록 초안이 {{ pending.openDraftCount }}개 있어요</strong>
+      <strong v-else-if="pending.status === 'READY' && pendingDrafts">확정할 기록 초안이 {{ pendingDrafts }}개 있어요</strong>
+      <strong v-else-if="pending.status === 'READY'">정리할 사진이 있어요</strong>
       <strong v-else>사진을 분석하고 있어요</strong>
       <small v-if="pending.status === 'READY'">장소와 날짜를 확인하고 기록을 마무리하세요</small>
       <small v-else-if="pending.status !== 'FAILED'" class="tnum">{{ pending.processedPhotoCount }} / {{ pending.photoCount }}장 분석함</small>

@@ -6,10 +6,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -27,6 +31,7 @@ import com.visitlog.api.photo.PhotoDto;
 import com.visitlog.api.photo.PhotoQueries;
 import com.visitlog.api.photo.PhotoStorage;
 import com.visitlog.api.upload.UploadDtos.BatchDto;
+import com.visitlog.api.upload.UploadDtos.OpenBatchDto;
 import com.visitlog.api.upload.UploadDtos.RejectedFile;
 import com.visitlog.api.upload.UploadDtos.UploadResponse;
 import com.visitlog.api.upload.UploadDtos.UploadResult;
@@ -38,11 +43,13 @@ import com.visitlog.api.upload.UploadDtos.UploadResult;
 @Service
 public class UploadService {
 
-    public static final int MAX_FILES = 20;
+    public static final int MAX_FILES = 10;
     public static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
-    public static final long MAX_REQUEST_BYTES = 60L * 1024 * 1024;
+    public static final long MAX_REQUEST_BYTES = 100L * 1024 * 1024;
     private static final int KEY_MAX = 100;
     private static final int FILE_NAME_MAX = 255;
+    private static final int OPEN_LIST_MAX = 50;
+    private static final int OPEN_LIST_THUMBNAILS = 4;
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
@@ -136,7 +143,7 @@ public class UploadService {
                 }
                 if (existing.bytes() + validation.accepted().stream().mapToLong(AcceptedFile::size).sum()
                         > MAX_REQUEST_BYTES) {
-                    throw ApiException.payloadTooLarge("한 업로드의 사진 전체는 60MB를 넘을 수 없습니다.");
+                    throw ApiException.payloadTooLarge("한 업로드의 사진 전체는 100MB를 넘을 수 없습니다.");
                 }
                 List<PhotoDto> accepted = insertPhotos(user.id(), batchId, stored, existing.nextOrder(), Inputs.nowUtc());
                 jdbc.sql("UPDATE upload_batch SET image_hints_paused = TRUE WHERE id = :b AND user_id = :u")
@@ -193,6 +200,91 @@ public class UploadService {
         });
         storage.deleteQuietly(removed.storageKey());
         storage.deleteQuietly(removed.thumbnailKey());
+    }
+
+    /**
+     * Uploads that still need the user, newest first: analysis in progress, or photos that are not part of a
+     * confirmed visit yet. Fully confirmed or emptied uploads drop out on their own.
+     */
+    public List<OpenBatchDto> listOpen(CurrentUser user) {
+        record Row(long id, String status, String createdAt, int photos, int pending, Integer processed,
+                   int openDrafts) {
+        }
+        List<Row> rows = jdbc.sql("""
+                SELECT * FROM (
+                    SELECT b.id, b.created_at, COALESCE(j.status, b.status) AS analysis_status, j.processed_photos,
+                           (SELECT COUNT(*) FROM photo p WHERE p.batch_id = b.id AND p.user_id = b.user_id) AS photos,
+                           (SELECT COUNT(*) FROM photo p WHERE p.batch_id = b.id AND p.user_id = b.user_id
+                                AND NOT EXISTS (SELECT 1 FROM visit_photo vp WHERE vp.photo_id = p.id)) AS pending,
+                           (SELECT COUNT(*) FROM visit_draft d WHERE d.batch_id = b.id AND d.user_id = b.user_id
+                                AND d.status = 'OPEN') AS open_drafts
+                    FROM upload_batch b LEFT JOIN analysis_job j ON j.batch_id = b.id AND j.revision = b.analysis_revision
+                    WHERE b.user_id = :u
+                ) t
+                WHERE t.analysis_status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT') OR t.pending > 0
+                ORDER BY t.created_at DESC, t.id DESC
+                LIMIT :limit
+                """).param("u", user.id()).param("limit", OPEN_LIST_MAX)
+                .query((rs, n) -> new Row(rs.getLong("id"), rs.getString("analysis_status"),
+                        Inputs.formatUtc(rs.getObject("created_at", LocalDateTime.class)), rs.getInt("photos"),
+                        rs.getInt("pending"), rs.getObject("processed_photos", Integer.class), rs.getInt("open_drafts")))
+                .list();
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<String>> thumbnails = new HashMap<>();
+        jdbc.sql("""
+                SELECT p.batch_id, p.id FROM photo p
+                WHERE p.user_id = :u AND p.batch_id IN (:ids)
+                  AND NOT EXISTS (SELECT 1 FROM visit_photo vp WHERE vp.photo_id = p.id)
+                ORDER BY p.batch_id, p.upload_order, p.id
+                """).param("u", user.id()).param("ids", rows.stream().map(Row::id).toList())
+                .query((rs, n) -> Map.entry(rs.getLong(1), rs.getLong(2)))
+                .list()
+                .forEach(entry -> {
+                    List<String> urls = thumbnails.computeIfAbsent(entry.getKey(), id -> new ArrayList<>());
+                    if (urls.size() < OPEN_LIST_THUMBNAILS) {
+                        urls.add(PhotoDto.thumbnailUrl(entry.getValue()));
+                    }
+                });
+        return rows.stream().map(row -> new OpenBatchDto(row.id(), row.status(), row.createdAt(), row.photos(),
+                row.pending(), row.processed() == null ? row.photos() : row.processed(), row.openDrafts(),
+                thumbnails.getOrDefault(row.id(), List.of()))).toList();
+    }
+
+    /**
+     * Throws away what the user has not confirmed: open drafts and photos outside a confirmed visit.
+     * Confirmed visits and their photos stay, and so does the batch row. Refused while analysis runs.
+     */
+    public void discard(CurrentUser user, long batchId) {
+        List<String> keys = tx.execute(status -> {
+            jobs.lockIdleBatch(user.id(), batchId);
+            // Locking the open drafts makes a concurrent confirm wait, then find its draft gone.
+            List<Long> openDrafts = jdbc.sql("""
+                    SELECT id FROM visit_draft WHERE batch_id = :b AND user_id = :u AND status = 'OPEN' FOR UPDATE
+                    """).param("b", batchId).param("u", user.id()).query(Long.class).list();
+            if (!openDrafts.isEmpty()) {
+                jdbc.sql("DELETE FROM draft_photo WHERE draft_id IN (:ids)").param("ids", openDrafts).update();
+                jdbc.sql("DELETE FROM visit_draft WHERE id IN (:ids) AND user_id = :u AND status = 'OPEN'")
+                        .param("ids", openDrafts).param("u", user.id()).update();
+            }
+            record Stored(long id, String storageKey, String thumbnailKey) {
+            }
+            List<Stored> stored = jdbc.sql("""
+                    SELECT p.id, p.storage_key, p.thumbnail_key FROM photo p
+                    WHERE p.batch_id = :b AND p.user_id = :u
+                      AND NOT EXISTS (SELECT 1 FROM visit_photo vp WHERE vp.photo_id = p.id)
+                      AND NOT EXISTS (SELECT 1 FROM draft_photo dp WHERE dp.photo_id = p.id)
+                    """).param("b", batchId).param("u", user.id())
+                    .query((rs, n) -> new Stored(rs.getLong(1), rs.getString(2), rs.getString(3))).list();
+            if (!stored.isEmpty()) {
+                jdbc.sql("DELETE FROM photo WHERE id IN (:ids) AND user_id = :u")
+                        .param("ids", stored.stream().map(Stored::id).toList()).param("u", user.id()).update();
+            }
+            clearProposals(batchId);
+            return stored.stream().flatMap(photo -> Stream.of(photo.storageKey(), photo.thumbnailKey())).toList();
+        });
+        Objects.requireNonNull(keys).forEach(storage::deleteQuietly);
     }
 
     private void clearProposals(long batchId) {
@@ -351,7 +443,7 @@ public class UploadService {
             }
             total += file.getSize();
             if (total > MAX_REQUEST_BYTES) {
-                throw ApiException.payloadTooLarge("요청 전체는 60MB를 넘을 수 없습니다.");
+                throw ApiException.payloadTooLarge("요청 전체는 100MB를 넘을 수 없습니다.");
             }
             try {
                 contents.add(file.getBytes());

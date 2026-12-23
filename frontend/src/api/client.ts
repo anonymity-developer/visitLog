@@ -131,7 +131,7 @@ const CODE_MESSAGES: Record<string, string> = {
   UNAUTHORIZED: '사용자를 확인하지 못했어요. 오른쪽 위에서 데모 사용자를 다시 골라 주세요.',
   NOT_FOUND: '찾을 수 없어요. 삭제됐거나 다른 사용자의 기록일 수 있어요.',
   VALIDATION: '입력값을 확인해 주세요.',
-  PAYLOAD_TOO_LARGE: '파일이 너무 커요. 사진은 장당 10MB, 한 번에 60MB까지 올릴 수 있어요.',
+  PAYLOAD_TOO_LARGE: '파일이 너무 커요. 사진은 한 번에 10장, 장당 10MB까지 올릴 수 있어요.',
   VERSION_CONFLICT: '다른 곳에서 바뀌었어요. 최신 내용을 다시 불러왔어요.',
   DRAFT_CONFIRMED: '이미 확정된 초안이에요. 최신 내용을 다시 불러왔어요.',
   IDEMPOTENCY_CONFLICT: '같은 업로드 키로 다른 파일을 보냈어요. 새 키로 다시 시도해 주세요.',

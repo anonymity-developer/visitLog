@@ -1095,10 +1095,7 @@ textarea:disabled {
   font-size: 14px;
 }
 
-.file-list,
-.reject-list,
-.warning-list,
-.recent-list {
+.reject-list {
   border: 0;
   border-radius: 16px;
   background: var(--fill);
@@ -1108,7 +1105,6 @@ textarea:disabled {
   background: var(--red-soft);
 }
 
-.file-list li + li,
 .reject-list li + li,
 .recent-item + .recent-item {
   border-top: 1px solid color-mix(in srgb, var(--divider) 70%, transparent);

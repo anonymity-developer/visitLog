@@ -1,4 +1,4 @@
-import type { Draft, MovePhotosRequest, Photo, UploadBatch, UploadResponse } from '../types/api'
+import type { Draft, MovePhotosRequest, OpenUpload, Photo, UploadBatch, UploadResponse } from '../types/api'
 import { getCurrentUserId } from '../composables/useCurrentUser'
 import { API_BASE, ApiRequestError, apiRequest, networkError, parseErrorBody, type ApiResponse } from './client'
 
@@ -46,6 +46,12 @@ export function uploadPhotos(files: File[], options: UploadOptions): Promise<Api
     xhr.send(form)
   })
 }
+
+/** Uploads still to finish, newest first. Fully confirmed or emptied uploads are not listed. */
+export const listOpenUploads = (signal?: AbortSignal) => apiRequest<OpenUpload[]>('GET', '/uploads', { signal })
+
+/** Throws away open drafts and unconfirmed photos; confirmed visits stay. 409 ANALYSIS_ACTIVE while analysing. */
+export const discardUpload = (batchId: number) => apiRequest<void>('DELETE', `/uploads/${batchId}`)
 
 export const getUploadBatch = (batchId: number, signal?: AbortSignal) =>
   apiRequest<UploadBatch>('GET', `/uploads/${batchId}`, { signal })

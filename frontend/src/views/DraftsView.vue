@@ -16,6 +16,7 @@ import { draftSummary, draftTitle } from '../composables/draftLabel'
 import { useConfirm } from '../composables/useConfirm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useToast } from '../composables/useToast'
+import { ACCEPT_ATTR, MAX_FILE_BYTES, MAX_FILES } from '../composables/uploadLimits'
 import type { Draft, Photo, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
@@ -104,9 +105,14 @@ async function appendPhotos(event: Event) {
   const files = Array.from(input.files ?? [])
   input.value = ''
   if (!files.length || controlsBusy.value || analysisActive.value) return
-  if (files.length > 20 || files.some((file) => file.size > 10 * 1024 * 1024)
-      || files.reduce((sum, file) => sum + file.size, 0) > 59 * 1024 * 1024) {
-    notice.value = { kind: 'error', text: '한 번에 20장, 장당 10MB, 전체 약 59MB 이하로 골라 주세요.' }
+  const room = MAX_FILES - batchPhotos.value.length
+  if (files.length > room || files.some((file) => file.size > MAX_FILE_BYTES)) {
+    notice.value = {
+      kind: 'error',
+      text: room > 0
+        ? `한 업로드에 ${MAX_FILES}장까지예요. ${room}장 이하, 장당 10MB 이하로 골라 주세요.`
+        : `한 업로드에 ${MAX_FILES}장까지예요. 더 올리려면 새로 업로드해 주세요.`,
+    }
     return
   }
   changingPhotos.value = true
@@ -404,6 +410,12 @@ useLeaveGuard(() => dirtyIds.value.size > 0, leaveMessage)
 onBeforeRouteUpdate((to, from) => to.path === from.path || dirtyIds.value.size === 0 || window.confirm(leaveMessage))
 
 onMounted(() => {
+  // Files the upload screen could not send, handed over with the navigation.
+  const skipped: unknown = (window.history.state as { rejected?: unknown } | null)?.rejected
+  if (Array.isArray(skipped) && skipped.length) {
+    notice.value = { kind: 'info', text: `올리지 못한 파일 ${skipped.length}개: ${skipped.join(', ')}` }
+    window.history.replaceState({ ...window.history.state, rejected: undefined }, '')
+  }
   void loadAll()
   void loadPlaces()
   pollingTimer = window.setInterval(() => {
@@ -442,7 +454,7 @@ onBeforeUnmount(() => {
       <div class="draft-analysis-head">
         <h2 id="analysis-title" class="panel-title">사진 분석</h2>
         <label class="button button-small draft-add-photos">
-          <input type="file" class="sr-only" multiple accept="image/jpeg,image/png"
+          <input type="file" class="sr-only" multiple :accept="ACCEPT_ATTR"
             :disabled="analysisActive || analysisStarting || controlsBusy || readingBatch || busyIds.size > 0" @change="appendPhotos" />
           {{ changingPhotos ? '처리 중…' : '사진 추가' }}
         </label>

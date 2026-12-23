@@ -72,7 +72,7 @@ public class AnalysisProcessor {
         List<AnalyzedPhoto> analyzed = new ArrayList<>(sources.size());
         for (Source source : sources) {
             // Delete can race with a reanalysis. A disappeared original contributes no EXIF evidence.
-            PhotoMetadata metadata = source.mimeType().equals("image/jpeg")
+            PhotoMetadata metadata = !source.mimeType().equals("image/png")
                     ? storage.read(source.storageKey()).map(exif::extract).orElse(PhotoMetadata.NONE)
                     : PhotoMetadata.NONE;
             analyzed.add(new AnalyzedPhoto(source.id(), metadata));

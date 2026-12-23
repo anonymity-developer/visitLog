@@ -552,27 +552,12 @@ textarea:disabled {
   font-size: 0.8125rem;
 }
 
-.file-summary p {
-  margin: 0.875rem 0 0.375rem;
-}
-
-.file-list,
-.reject-list,
-.warning-list,
-.recent-list {
+.reject-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.file-list {
-  max-height: 12rem;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 0.625rem;
-}
-
-.file-list li,
 .reject-list li {
   display: flex;
   flex-wrap: wrap;
@@ -582,7 +567,6 @@ textarea:disabled {
   font-size: 0.8125rem;
 }
 
-.file-list li + li,
 .reject-list li + li {
   border-top: 1px solid var(--line);
 }
@@ -597,22 +581,6 @@ textarea:disabled {
 .file-name {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.warning-list {
-  margin-top: 0.625rem;
-  color: var(--warn);
-  font-size: 0.8125rem;
-  line-height: 1.6;
-}
-
-.blocker-list {
-  color: var(--danger);
-  font-weight: 650;
-}
-
-.warning-list li::before {
-  content: "· ";
 }
 
 .progress {

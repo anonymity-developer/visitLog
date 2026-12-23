@@ -132,6 +132,18 @@ export interface UploadBatch {
   createdAt: string
 }
 
+/** GET /uploads: an upload that still needs the user (analysis running or photos not confirmed yet). */
+export interface OpenUpload {
+  batchId: number
+  status: AnalysisStatus
+  createdAt: string
+  photoCount: number
+  pendingPhotoCount: number
+  processedPhotoCount: number
+  openDraftCount: number
+  thumbnailUrls: string[]
+}
+
 export interface MovePhotosRequest {
   photoIds: number[]
   targetDraftId: number
