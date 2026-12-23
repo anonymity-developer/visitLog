@@ -11,7 +11,8 @@ export const removeSavedPlace = (id: number) => apiRequest<void>('DELETE', `/pla
 
 export type PlaceCategory = 'food' | 'cafe' | 'tourism' | 'culture'
 export interface PlaceSearch {
-  mode: 'keyword' | 'address' | 'nearby'
+  /** `suggest`: the closest places around the draft's photo location (no query or category). */
+  mode: 'keyword' | 'address' | 'nearby' | 'suggest'
   q?: string
   draftId?: number
   wide?: boolean
@@ -32,9 +33,17 @@ export interface PlaceCandidate extends Coordinates {
   providerUrl: string | null
 }
 
+/** One of the user's saved places near a draft's photo (`mode=suggest` only). */
+export interface NearbyPlace {
+  place: Place
+  distanceMeters: number
+}
+
 interface PlaceSearchResult {
   items: PlaceCandidate[]
   center: Coordinates | null
+  /** Set only for `mode=suggest`: saved places within 300m, closest first. */
+  mine?: NearbyPlace[] | null
 }
 
 export const searchPlaces = (search: PlaceSearch, signal?: AbortSignal) =>

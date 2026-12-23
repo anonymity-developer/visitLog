@@ -12,6 +12,7 @@ import type { Draft, Place } from '../types/api'
 import type { DraftFields, DraftForm } from '../types/ui'
 import GroupingEvidence from './GroupingEvidence.vue'
 import PhotoThumb from './PhotoThumb.vue'
+import NearbySuggestions from './NearbySuggestions.vue'
 import PlacePicker from './PlacePicker.vue'
 import StarScore from './ui/StarScore.vue'
 
@@ -85,6 +86,22 @@ const missingForConfirm = computed(() => {
   if (props.draft.photos.length === 0) missing.push('사진 1장 이상')
   return missing
 })
+
+/**
+ * Nearby Kakao places are offered while the draft has photo coordinates and its place is not a Kakao place yet
+ * (for example the automatic "사진 촬영 위치" pin).
+ */
+const showNearby = computed(() => {
+  if (!isOpen.value || !props.draft.photos.some((photo) => photo.hasGps)) return false
+  const chosen = props.places.find((place) => place.id === form.placeId)
+    ?? (props.draft.place?.id === form.placeId ? props.draft.place : null)
+  return !chosen?.providerUrl
+})
+
+function onNearbyPicked(place: Place) {
+  emit('place-created', place)
+  form.placeId = place.id
+}
 
 const canConfirm = computed(() => isOpen.value && missingForConfirm.value.length === 0 && !props.busy)
 const weather = useVisitWeather(() => !props.active || props.draft.visitId === null ? [] : [props.draft.visitId])
@@ -234,6 +251,7 @@ function revert() {
           class="suggested-place" :disabled="busy" @click="form.placeId = suggestedPlace.id">
           <strong>{{ suggestedPlace.name }}</strong>에서 찍은 사진이면 눌러서 장소 지정
         </button>
+        <NearbySuggestions v-if="showNearby" :draft-id="draft.id" :disabled="busy" @picked="onNearbyPicked" />
         <PlacePicker
           v-model="form.placeId"
           :draft-id="draft.id"
