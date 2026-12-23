@@ -9,13 +9,16 @@ import { toIsoDate } from '../composables/dateFormat'
 
 /**
  * Month calendar: a blue ring marks days with visits, and a journal's mood emoji on a tinted cell marks
- * days with a journal. A journal saved before moods were required shows a plain notebook.
+ * days with a journal. A journal saved before moods were required shows a plain notebook. Every month is six
+ * weeks tall, the days of the months around it faded and not selectable, so the height never changes.
  */
 const props = defineProps<{
   /** Highlighted day (YYYY-MM-DD), if any. */
   selected?: string | null
   /** Hide the "today's mood" card below the month (e.g. inside a date picker sheet). */
   hideToday?: boolean
+  /** Hide the legend under the month when the page shows it next to its own title. */
+  hideLegend?: boolean
 }>()
 
 const emit = defineEmits<{ select: [date: string] }>()
@@ -86,7 +89,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       borderless
       :initial-page="page"
       :masks="{ title: 'YYYY년 MMMM' }"
-      @dayclick="(day: { id: string }) => emit('select', day.id)"
+      @dayclick="(day: { id: string; inMonth: boolean }) => day.inMonth && emit('select', day.id)"
       @did-move="onMove"
     >
       <template #day-content="{ day, dayProps, dayEvents }">
@@ -121,7 +124,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
     </RouterLink>
 
-    <p class="calendar-legend">
+    <p v-if="!hideLegend" class="calendar-legend">
       <span><i class="ring-visit"></i>기록</span>
       <span>😊 일기</span>
     </p>
@@ -130,6 +133,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
 
 <style scoped>
 .mood-wrap :deep(.vc-day) { min-height: 62px; }
+.mood-wrap :deep(.vc-weeks) { padding-bottom: 6px; }
 .mood-wrap :deep(.vc-day-content.mood-cell) {
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px;
   width: 40px; height: 52px; margin: 2px auto 0; padding-top: 6px; border-radius: 14px;
@@ -137,9 +141,11 @@ function onMove(pages: Array<{ month: number; year: number }>) {
 }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-mood) { font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-visit) { box-shadow: inset 0 0 0 2px var(--primary); font-weight: 700; }
-.mood-wrap :deep(.vc-day-content.mood-cell.is-selected) { box-shadow: inset 0 0 0 2.5px var(--text); font-weight: 700; }
+.mood-wrap :deep(.vc-day-content.mood-cell.is-selected) { box-shadow: inset 0 0 0 2.5px var(--red); font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.is-today-cell .mood-num) { color: var(--primary); font-weight: 700; }
-.mood-wrap :deep(.vc-day.is-not-in-month .mood-cell) { opacity: 0; }
+.mood-wrap :deep(.vc-day.is-not-in-month .mood-cell) { opacity: 1; color: var(--text-4); font-weight: 400; box-shadow: none; background: none !important; pointer-events: none; }
+.mood-wrap :deep(.vc-day.is-not-in-month .mood-num) { opacity: 1; color: var(--text-4); }
+.mood-wrap :deep(.vc-day.is-not-in-month .mood-emoji) { visibility: hidden; }
 .mood-emoji { min-height: 20px; font-size: 17px; line-height: 20px; }
 .mood-wrap :deep(.vc-dots) { bottom: 0; }
 .mood-wrap :deep(.vc-highlight) { width: 44px; height: 56px; border-radius: 16px; }
