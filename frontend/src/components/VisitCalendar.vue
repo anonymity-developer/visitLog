@@ -113,7 +113,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       </template>
     </Calendar>
 
-    <RouterLink v-if="!hideToday" :to="`/days/${today}`" class="today-mood press" :class="{ 'is-set': todayInfo }">
+    <RouterLink v-if="!hideToday" :to="todayMood.hasJournal ? `/days/${today}` : `/days/${today}?write=1`" class="today-mood press" :class="{ 'is-set': todayInfo }">
       <span class="today-mood-icon" :style="todayInfo ? { background: todayInfo.tint } : undefined" aria-hidden="true">
         {{ todayInfo?.icon ?? '🙂' }}
       </span>

@@ -1,13 +1,20 @@
 <script setup lang="ts">
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import { draftJournal } from '../api/ai'
 import { errorMessage, isApiError } from '../api/client'
-import { deleteJournal, getJournal, MOODS, moodFor, saveJournal, type Journal, type Mood } from '../api/journals'
+import { deleteJournal, getJournal, MOODS, saveJournal, type Journal, type Mood } from '../api/journals'
+import { listDayPage } from '../api/days'
 import { listVisits } from '../api/visits'
-import DayPhotoCarousel from '../components/DayPhotoCarousel.vue'
+import DayVisitRow from '../components/DayVisitRow.vue'
+import JournalCard from '../components/JournalCard.vue'
 import StateMessage from '../components/StateMessage.vue'
-import { formatDayHeading } from '../composables/useDateFilter'
+import VisitCalendar from '../components/VisitCalendar.vue'
+import WeatherLabel from '../components/WeatherLabel.vue'
+import BottomSheet from '../components/ui/BottomSheet.vue'
+import { formatDayHeading, formatKoreanTime, toIsoDate } from '../composables/useDateFilter'
+import { useVisitWeather } from '../composables/useVisitWeather'
 import { useAiCapabilities } from '../composables/useAiCapabilities'
 import { useConfirm } from '../composables/useConfirm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
@@ -16,9 +23,9 @@ import type { Visit } from '../types/api'
 
 const props = defineProps<{ localDate: string }>()
 const router = useRouter()
+const route = useRoute()
 const toast = useToast()
 const { ask } = useConfirm()
-const selectedDate = ref(props.localDate)
 const journal = ref<Journal | null>(null)
 const visits = ref<Visit[]>([])
 const form = reactive<{ title: string; body: string; mood: Mood | null }>({ title: '', body: '', mood: null })
@@ -26,11 +33,14 @@ const state = ref<'loading' | 'ready' | 'error'>('loading')
 const busy = ref<'save' | 'delete' | null>(null)
 const failure = ref('')
 const conflict = ref(false)
-/** A saved journal opens read-only, like a visit; 수정 switches to the form. */
+/**
+ * A saved journal opens read-only, like a visit; 수정 switches to the form. A day without one shows a
+ * 일기 쓰기 button, and the form only opens from it (or from a link with `?write=1`).
+ */
 const editing = ref(false)
 const editButton = ref<HTMLButtonElement | null>(null)
-const showForm = computed(() => !journal.value || editing.value)
-const savedMood = computed(() => moodFor(journal.value?.mood) ?? null)
+const writeButton = ref<HTMLButtonElement | null>(null)
+const showForm = computed(() => editing.value)
 let controller: AbortController | null = null
 
 const ai = useAiCapabilities()
@@ -78,11 +88,48 @@ async function load() {
     fill(day)
     visits.value = records
     state.value = 'ready'
+    void loadNeighbours(date, signal)
   } catch (error) {
     if (signal.aborted) return
     failure.value = errorMessage(error)
     state.value = 'error'
   }
+}
+
+/** The nearest earlier and later dates that have a visit or a journal (empty days are skipped). */
+const neighbours = ref<{ prev: string | null; next: string | null }>({ prev: null, next: null })
+function shift(date: string, days: number) {
+  const [y, m, d] = date.split('-').map(Number)
+  return toIsoDate(new Date(y, m - 1, d + days))
+}
+async function loadNeighbours(date: string, signal: AbortSignal) {
+  neighbours.value = { prev: null, next: null }
+  try {
+    const [before, after] = await Promise.all([
+      listDayPage({ order: 'newest', to: shift(date, -1), limit: 1 }, signal),
+      listDayPage({ order: 'oldest', from: shift(date, 1), limit: 1 }, signal),
+    ])
+    if (!signal.aborted) neighbours.value = { prev: before.items[0]?.localDate ?? null, next: after.items[0]?.localDate ?? null }
+  } catch {
+    // Without neighbours the arrows stay disabled; the calendar still moves between days.
+  }
+}
+
+const weather = useVisitWeather(() => visits.value.map((visit) => visit.id))
+/** Same rule as the Days feed: the first visit with weather, at its city or district. */
+const dayWeather = computed(() => {
+  const found = visits.value.filter((visit) => weather.value[visit.id])
+  if (!found.length) return null
+  const words = (found[0].place?.address ?? '').split(/\s+/).filter(Boolean)
+  const region = words[1] ?? words[0] ?? null
+  const several = new Set(found.map((visit) => weather.value[visit.id].areaKey)).size > 1
+  return { weather: weather.value[found[0].id], region: region && several ? `${region} 외` : region }
+})
+
+const calendarOpen = ref(false)
+function goTo(date: string | null) {
+  calendarOpen.value = false
+  if (date && date !== props.localDate) void router.push({ name: 'day', params: { localDate: date } })
 }
 
 /** Asks before replacing text the user already wrote; never uses window.confirm. */
@@ -172,7 +219,7 @@ async function closeEdit() {
   conflict.value = false
   if (!wasEditing) return
   await nextTick()
-  editButton.value?.focus()
+  ;(journal.value ? editButton.value : writeButton.value)?.focus()
 }
 
 /** Cancel: a new journal clears the form; an edit drops the changes and shows the saved journal. */
@@ -193,66 +240,55 @@ async function reloadLatest() {
   await load()
 }
 
-async function openDate() {
-  if (!selectedDate.value || selectedDate.value === props.localDate) return
-  const failure = await router.push({ name: 'day', params: { localDate: selectedDate.value } })
-  if (failure) selectedDate.value = props.localDate
-}
-
 const leaveMessage = '저장하지 않은 일기 내용이 있어요. 화면을 이동할까요?'
 useLeaveGuard(() => dirty.value, leaveMessage)
 onBeforeRouteUpdate(() => !dirty.value || window.confirm(leaveMessage))
-watch(() => props.localDate, (date) => {
-  selectedDate.value = date
-  editing.value = false
+watch(() => props.localDate, () => {
+  editing.value = route.query.write === '1'
   void load()
 }, { immediate: true })
 onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
-  <section class="page-head day-head">
-    <h1>{{ formatDayHeading(localDate) }}</h1>
-    <form class="day-date" @submit.prevent="openDate">
-      <label for="day-date" class="sr-only">다른 날짜</label>
-      <input id="day-date" v-model="selectedDate" type="date" min="1000-01-01" max="9999-12-31" required />
-      <button type="submit" class="button" :disabled="!selectedDate || selectedDate === localDate || busy !== null">
-        날짜 열기
-      </button>
-    </form>
+  <section class="day-nav" aria-label="날짜 이동">
+    <button type="button" class="day-nav-arrow press" :disabled="!neighbours.prev" aria-label="이전 기록한 날" @click="goTo(neighbours.prev)">
+      <ChevronLeft :size="22" aria-hidden="true" />
+    </button>
+    <div class="day-nav-title">
+      <h1 class="tnum">
+        <!-- The date itself opens the calendar, so the arrows stay symmetric around it. -->
+        <button type="button" class="day-nav-date" aria-haspopup="dialog" @click="calendarOpen = true">
+          {{ formatDayHeading(localDate) }}<ChevronDown :size="18" aria-hidden="true" /><span class="sr-only">, 날짜 고르기</span>
+        </button>
+      </h1>
+      <WeatherLabel v-if="dayWeather" :weather="dayWeather.weather" :region="dayWeather.region" compact class="day-nav-weather" />
+    </div>
+    <button type="button" class="day-nav-arrow press" :disabled="!neighbours.next" aria-label="다음 기록한 날" @click="goTo(neighbours.next)">
+      <ChevronRight :size="22" aria-hidden="true" />
+    </button>
   </section>
 
   <StateMessage v-if="state === 'loading'" kind="loading" title="하루 기록을 불러오는 중이에요" />
   <StateMessage v-else-if="state === 'error'" kind="error" title="하루 기록을 불러오지 못했어요" :description="failure" @retry="load" />
 
   <div v-else class="day-layout">
-    <DayPhotoCarousel :visits="visits" />
-    <section v-if="journal && !showForm" class="panel">
-      <div class="form-head">
-        <h2 class="panel-title">일기 내용</h2>
-        <div class="form-head-actions">
-          <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
-          <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
-        </div>
-      </div>
+    <section v-if="!showForm" class="day-section" aria-labelledby="day-journal-title">
+      <h2 id="day-journal-title" class="section-title">일기</h2>
       <p v-if="failure" class="small text-error" role="alert">
         {{ failure }}
         <button v-if="conflict" type="button" class="link-button" :disabled="busy !== null" @click="load">최신 일기 불러오기</button>
       </p>
-      <dl class="draft-summary">
-        <div v-if="savedMood">
-          <dt>오늘의 감정</dt>
-          <dd><span aria-hidden="true">{{ savedMood.icon }}</span> {{ savedMood.label }}</dd>
-        </div>
-        <div v-if="journal.title">
-          <dt>제목</dt>
-          <dd>{{ journal.title }}</dd>
-        </div>
-        <div v-if="journal.body">
-          <dt>내용</dt>
-          <dd class="pre-line">{{ journal.body }}</dd>
-        </div>
-      </dl>
+      <JournalCard v-if="journal" :journal="journal">
+        <template #actions>
+          <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
+          <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
+        </template>
+      </JournalCard>
+      <div v-else class="section-empty">
+        <span>아직 이날 일기가 없어요.</span>
+        <button ref="writeButton" type="button" class="button button-small button-primary" @click="startEdit">일기 쓰기</button>
+      </div>
     </section>
 
     <form v-else class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
@@ -301,24 +337,51 @@ onBeforeUnmount(() => controller?.abort())
       <p v-else-if="failure" class="small text-error" role="alert">{{ failure }}</p>
       <p v-if="missing.length" class="small muted">저장하려면 {{ missing.join(', ') }}이 필요해요.</p>
       <div class="form-actions">
-        <button type="button" class="button" :disabled="(!journal && !dirty) || busy !== null" @click="cancelForm">취소</button>
+        <button type="button" class="button" :disabled="busy !== null" @click="cancelForm">취소</button>
         <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null || drafting">
           {{ busy === 'save' ? '저장 중…' : journal ? '수정' : '저장' }}
         </button>
       </div>
     </form>
 
+    <section class="day-section" aria-labelledby="day-visits-title">
+      <h2 id="day-visits-title" class="section-title">그날 기록 <span class="count tnum">{{ visits.length }}</span></h2>
+      <ul v-if="visits.length" class="cell-list">
+        <li v-for="visit in visits" :key="visit.id">
+          <DayVisitRow :to="`/visits/${visit.id}`" :cover="visit.photos[0]?.thumbnailUrl ?? null" :title="visit.place?.name ?? null"
+            :sub="`${formatKoreanTime(visit.localTime)} · 사진 ${visit.photos.length}장`" :note="visit.note" :rating="visit.rating" />
+        </li>
+      </ul>
+      <div v-else class="section-empty">
+        <span>이날 남긴 기록이 없어요.</span>
+        <RouterLink to="/upload" class="button button-small">기록 남기기</RouterLink>
+      </div>
+    </section>
   </div>
+
+  <BottomSheet v-model:open="calendarOpen" title="날짜로 가기" description="기록이나 일기가 있는 날을 골라 보세요.">
+    <VisitCalendar hide-today :selected="localDate" @select="goTo" />
+  </BottomSheet>
 </template>
 
 <style scoped>
 .day-layout { display: grid; gap: 1rem; align-items: start; }
 .day-layout > * { min-width: 0; margin-bottom: 0; }
-.day-head { display: block; }
-.day-head h1 { margin: 0 0 12px; }
-.day-date { display: flex; gap: 8px; align-items: center; }
-.day-date input { flex: 1; min-width: 0; max-width: 240px; padding: 0 14px; min-height: 44px; }
-.day-date .button { flex: none; }
+.day-nav { display: flex; align-items: center; gap: 4px; margin: 4px 0 14px; }
+.day-nav-title { flex: 1; min-width: 0; text-align: center; }
+.day-nav-title h1 { margin: 0; font-size: 20px; }
+.day-nav-date {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.day-nav-date svg { color: var(--text-3); }
+.day-nav-weather { display: block; margin-top: 2px; color: var(--text-3); font-size: 13px; }
+.day-nav-arrow {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px;
+  background: var(--card); color: var(--text); cursor: pointer;
+}
+.day-nav-arrow:disabled { color: var(--text-3); opacity: .4; cursor: default; }
+.day-section > .text-error { margin: 0 2px 8px; }
 .moods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 .journal-fields, .mood-group { border: 0; padding: 0; margin: 0; min-width: 0; }
 .mood-group { margin: 20px 0 0; }

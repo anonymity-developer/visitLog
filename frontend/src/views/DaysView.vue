@@ -1,30 +1,28 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronRight } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { ChevronRight } from 'lucide-vue-next'
+import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { listDayPage, type Day } from '../api/days'
-import { moodFor } from '../api/journals'
-import DateFilterBar from '../components/DateFilterBar.vue'
+import DayVisitRow from '../components/DayVisitRow.vue'
 import FeedFooter from '../components/FeedFooter.vue'
-import PhotoThumb from '../components/PhotoThumb.vue'
+import JournalCard from '../components/JournalCard.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitCalendar from '../components/VisitCalendar.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import BottomSheet from '../components/ui/BottomSheet.vue'
-import StarScore from '../components/ui/StarScore.vue'
 import { useCursorFeed } from '../composables/useCursorFeed'
-import { formatDayHeading, formatKoreanTime, useDateFilter } from '../composables/useDateFilter'
+import { formatDayHeading, formatKoreanTime } from '../composables/useDateFilter'
+import { useDaysCalendar } from '../composables/useDaysCalendar'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Place, Visit } from '../types/api'
 
 const router = useRouter()
-const filter = useDateFilter()
 
 const { items: days, initialLoading, loadingMore, error, hasMore, sentinel, reset, loadMore } = useCursorFeed<Day>({
   key: (day) => day.localDate,
-  load: (cursor, signal) => listDayPage({ ...filter.query.value, order: 'newest', limit: 10, cursor }, signal),
+  load: (cursor, signal) => listDayPage({ order: 'newest', limit: 10, cursor }, signal),
 })
-watch([filter.from, filter.to], () => { if (filter.isValid.value) void reset() }, { immediate: true })
+void reset()
 
 const weather = useVisitWeather(() => days.value.flatMap((day) => day.visits.map((visit) => visit.id)), { appendOnly: true })
 
@@ -50,16 +48,18 @@ interface PlaceRow {
   photoCount: number
   cover: string | null
   rating: number | null
+  note: string | null
 }
 
 function placeRows(day: Day): PlaceRow[] {
   const rows = new Map<string, PlaceRow>()
   for (const visit of day.visits) {
     const key = visit.place ? `p${visit.place.id}` : `v${visit.id}`
-    const row = rows.get(key) ?? { key, place: visit.place, visits: [], photoCount: 0, cover: null, rating: null }
+    const row = rows.get(key) ?? { key, place: visit.place, visits: [], photoCount: 0, cover: null, rating: null, note: null }
     row.visits.push(visit)
     row.photoCount += visit.photos.length
     row.cover ??= visit.photos[0]?.thumbnailUrl ?? null
+    row.note ??= visit.note || null
     rows.set(key, row)
   }
   for (const row of rows.values()) {
@@ -79,7 +79,8 @@ function rowSub(row: PlaceRow) {
   return `${time}${more} · 사진 ${row.photoCount}장`
 }
 
-const calendarOpen = ref(false)
+// Opened from the app bar's calendar button.
+const calendarOpen = useDaysCalendar()
 function openDay(date: string) {
   calendarOpen.value = false
   void router.push({ name: 'day', params: { localDate: date } })
@@ -90,17 +91,9 @@ const empty = computed(() => !initialLoading.value && !error.value && days.value
 
 <template>
   <h1 class="sr-only">Days</h1>
-  <div class="days-toolbar">
-    <!-- Wrapped: the filter also renders its sheet, which must not become a flex item of the toolbar. -->
-    <div class="days-filter"><DateFilterBar presets-only /></div>
-    <button type="button" class="days-calendar press" aria-label="날짜로 가기" title="날짜로 가기" @click="calendarOpen = true">
-      <CalendarDays :size="20" aria-hidden="true" />
-    </button>
-  </div>
 
   <StateMessage v-if="initialLoading" kind="loading" title="하루 기록을 불러오는 중이에요" />
   <StateMessage v-else-if="error && !days.length" kind="error" title="하루 기록을 불러오지 못했어요" :description="error" @retry="reset" />
-  <StateMessage v-else-if="empty && (filter.from.value || filter.to.value)" kind="empty" title="이 기간에는 기록한 날이 없어요" />
   <StateMessage v-else-if="empty" kind="empty" title="아직 기록한 날이 없어요" description="사진을 올리거나 일기를 쓰면 하루가 쌓여요.">
     <RouterLink to="/upload" class="button button-primary">기록 남기기</RouterLink>
   </StateMessage>
@@ -117,27 +110,12 @@ const empty = computed(() => !initialLoading.value && !error.value && days.value
         </RouterLink>
       </header>
 
-      <RouterLink v-if="day.journal" :to="{ name: 'day', params: { localDate: day.localDate } }" class="day-journal press"
-        :style="{ background: moodFor(day.journal.mood)?.tint }">
-        <span class="day-journal-mood" aria-hidden="true">{{ moodFor(day.journal.mood)?.icon ?? '📔' }}</span>
-        <span class="day-journal-main">
-          <span class="day-journal-label">일기<template v-if="moodFor(day.journal.mood)"> · {{ moodFor(day.journal.mood)?.label }}</template></span>
-          <span class="day-journal-title">{{ day.journal.title || '제목 없는 일기' }}</span>
-          <span v-if="day.journal.body" class="day-journal-body">{{ day.journal.body }}</span>
-        </span>
-      </RouterLink>
+      <JournalCard v-if="day.journal" :journal="day.journal" :to="{ name: 'day', params: { localDate: day.localDate } }" class="day-journal" />
 
       <ul v-if="day.visits.length" class="cell-list day-places">
         <li v-for="row in placeRows(day)" :key="row.key">
-          <RouterLink :to="rowLink(day, row)" class="cell">
-            <span class="cell-thumb"><PhotoThumb :url="row.cover" alt="" size="sm" /></span>
-            <span class="cell-main">
-              <span class="cell-title" :class="{ 'is-unknown': !row.place }">{{ row.place?.name ?? '장소 미정' }}</span>
-              <span class="cell-sub tnum">{{ rowSub(row) }}</span>
-            </span>
-            <StarScore v-if="row.rating !== null" :value="Number.isInteger(row.rating) ? String(row.rating) : row.rating.toFixed(1)" class="day-rating" />
-            <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />
-          </RouterLink>
+          <DayVisitRow :to="rowLink(day, row)" :cover="row.cover" :title="row.place?.name ?? null" :sub="rowSub(row)"
+            :note="row.note" :rating="row.rating" />
         </li>
       </ul>
     </li>
@@ -153,31 +131,11 @@ const empty = computed(() => !initialLoading.value && !error.value && days.value
 </template>
 
 <style scoped>
-.days-toolbar { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
-.days-filter { flex: 1; min-width: 0; }
-.days-toolbar :deep(.chip-row) { margin-right: 0; padding-right: 0; }
-.days-calendar {
-  flex: none; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 36px; margin-top: 2px; border: 0; border-radius: 12px;
-  background: var(--card); color: var(--text); cursor: pointer;
-}
 .days { margin: 0; padding: 0; list-style: none; }
 .day { margin-bottom: 20px; }
 .day-header { display: flex; align-items: center; gap: 8px; }
 .day-header h2 a { color: inherit; text-decoration: none; }
 .day-weather { color: var(--text-3); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .day-open { display: inline-flex; flex: none; align-items: center; margin-left: auto; color: var(--text-3); font-size: 13px; font-weight: 600; text-decoration: none; }
-.day-journal {
-  display: flex; gap: 12px; margin-bottom: 8px; padding: 14px 16px; border-radius: var(--r-card);
-  background: #f4efe6; color: var(--text); text-decoration: none;
-}
-.day-journal-mood { flex: none; font-size: 26px; line-height: 1.2; }
-.day-journal-main { display: grid; gap: 2px; min-width: 0; }
-.day-journal-label { color: var(--text-2); font-size: 12px; font-weight: 700; }
-.day-journal-title { font-size: 16px; font-weight: 700; }
-.day-journal-body {
-  display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: 14px; line-height: 1.5;
-  -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-}
-.day-rating { flex: none; }
-.is-unknown { color: var(--text-3); }
+.day-journal { margin-bottom: 8px; }
 </style>

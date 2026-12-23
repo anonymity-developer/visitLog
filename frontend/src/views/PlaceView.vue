@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
     </section>
 
     <div class="feed-head">
-      <h2 class="feed-title">내 리뷰 <span class="tnum muted">{{ summary.visits.length }}</span></h2>
+      <h2 class="section-title">내 리뷰 <span class="count tnum">{{ summary.visits.length }}</span></h2>
       <ListOrderToggle v-if="summary.visits.length > 1" v-model="order" aria-label="리뷰 정렬" />
     </div>
     <RouterLink :to="{ path: '/upload', query: { placeId: place.id } }" class="again-link press">
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
 
 .again-link { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 12px; padding: 14px; border: 1px dashed var(--fill-strong); border-radius: var(--r-card); color: var(--primary); font-size: 15px; font-weight: 700; text-decoration: none; }
 .feed-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; }
-.feed-head .feed-title { margin: 0; }
+.feed-head .section-title { margin: 0; }
 .visit-entry-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .visit-ordinal { padding: 2px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 12px; font-weight: 700; }
 
