@@ -35,3 +35,12 @@ export const updateVisit = (visitId: number, request: UpdateVisitRequest) =>
 /** Permanently removes the visit with its source draft and photos. */
 export const deleteVisit = (visitId: number, version: number) =>
   apiRequest<void>('DELETE', `/visits/${visitId}`, { query: { version } })
+
+/** All-time totals for the home "내 기록" card. */
+export interface RecordSummary {
+  placeCount: number
+  photoCount: number
+  journalCount: number
+}
+
+export const getRecordSummary = (signal?: AbortSignal) => apiRequest<RecordSummary>('GET', '/me/summary', { signal })

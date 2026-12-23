@@ -227,18 +227,18 @@ const empty = computed(() => !initialLoading.value && !error.value && days.value
 .period-button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .period-button:disabled { background: none; box-shadow: none; color: var(--text-3); cursor: default; }
 .period-menu.is-year { left: 0; width: calc(50% - 1px); max-height: 280px; overflow-y: auto; }
-.period-menu.is-month { left: 0; right: 0; padding: 10px; }
-.period-option.is-all { margin-bottom: 6px; text-align: center; }
-.period-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.period-menu.is-month { right: 0; width: calc(50% - 1px); padding: 6px; }
+.period-option.is-all { min-height: 36px; margin-bottom: 4px; font-size: 14px; text-align: center; }
+.period-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .period-month {
-  position: relative; min-height: 46px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text);
-  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  position: relative; min-height: 36px; border: 0; border-radius: 10px; background: none; color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .period-month[aria-selected="true"] { background: var(--text); color: var(--card); }
 .period-month:disabled { opacity: .35; cursor: default; }
 .period-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--primary); }
-.period-month .period-dot { position: absolute; bottom: 7px; left: 50%; margin-left: -2.5px; }
-.period-legend { display: flex; align-items: center; gap: 6px; margin: 10px 4px 2px; color: var(--text-3); font-size: 12px; }
+.period-month .period-dot { position: absolute; bottom: 3px; left: 50%; margin-left: -2.5px; }
+.period-legend { display: flex; align-items: center; gap: 5px; margin: 6px 6px 2px; color: var(--text-3); font-size: 11px; }
 .days { margin: 0; padding: 0; list-style: none; }
 .day { margin-bottom: 20px; }
 .day-header { display: flex; align-items: center; gap: 8px; }

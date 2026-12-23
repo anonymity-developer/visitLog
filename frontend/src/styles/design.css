@@ -366,21 +366,6 @@ button.tab { border: 0; background: none; font-family: inherit; cursor: pointer;
   cursor: pointer;
 }
 
-.section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 32px 0 12px;
-}
-
-.section-head h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
 /* ------------------------------------------------------------------ surfaces */
 
 .card,
@@ -1271,7 +1256,7 @@ textarea:disabled {
   font-weight: 700;
 }
 
-/* A section title with its actions (수정·삭제) on the right. Not .section-head: that is Home's bigger heading. */
+/* A section title with its actions (수정·삭제) or a small link on the right. */
 .section-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
 .section-bar .section-title { margin: 0; }
 .section-bar-actions { display: flex; flex: none; gap: 6px; }
