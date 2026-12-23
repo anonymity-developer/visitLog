@@ -45,6 +45,19 @@ public class QueryInterpreter {
     private static final Logger log = LoggerFactory.getLogger(QueryInterpreter.class);
 
     public static final int QUERY_MAX = 50;
+
+    /**
+     * Version of the expansion prompt, stored with the terms: stored terms of an older prompt are asked again.
+     * Bump it whenever EXPAND_PROMPT changes meaning.
+     */
+    static final String EXPAND_VERSION = "expand-v2";
+
+    /**
+     * Related terms that match almost any visit ("식당" matches every restaurant), so they are never used to widen
+     * a search even if the model returns them. The search text itself still matches them in tiers 1-2.
+     */
+    static final java.util.Set<String> GENERIC_TERMS = java.util.Set.of(
+            "식당", "음식점", "맛집", "음식", "외식", "장소", "여행", "명소", "가게", "나들이", "데이트");
     static final long CACHE_TTL_MILLIS = 10 * 60 * 1000L;
     static final int CACHE_MAX = 500;
     static final long FAILURE_TTL_MILLIS = 30_000L;
@@ -148,7 +161,7 @@ public class QueryInterpreter {
     /** The stored answer when it is complete for the configured models; otherwise asks only the missing parts. */
     private Interpretation resolve(String key, String query) {
         Stored stored = load(key);
-        boolean needTerms = stored.terms() == null || !gemini.model().equals(stored.termsModel());
+        boolean needTerms = stored.terms() == null || !termsModel().equals(stored.termsModel());
         boolean needVector = gemini.embeddingAvailable()
                 && (stored.vector() == null || !gemini.embeddingModel().equals(stored.embeddingModel()));
         if (!needTerms && !needVector) {
@@ -163,10 +176,18 @@ public class QueryInterpreter {
     }
 
     private Interpretation usable(Stored stored) {
-        boolean termsCurrent = stored.terms() != null && gemini.model().equals(stored.termsModel());
+        boolean termsCurrent = stored.terms() != null && termsModel().equals(stored.termsModel());
         boolean vectorCurrent = gemini.embeddingAvailable() && stored.vector() != null
                 && gemini.embeddingModel().equals(stored.embeddingModel());
-        return new Interpretation(termsCurrent ? stored.terms() : List.of(), vectorCurrent ? stored.vector() : null);
+        List<String> terms = termsCurrent
+                ? stored.terms().stream().filter(term -> !GENERIC_TERMS.contains(term)).toList()
+                : List.<String>of();
+        return new Interpretation(terms, vectorCurrent ? stored.vector() : null);
+    }
+
+    /** Model and prompt version the stored terms must match. */
+    private String termsModel() {
+        return gemini.model() + "/" + EXPAND_VERSION;
     }
 
     private Interpretation ask(String key, String query, Stored stored, boolean needTerms, boolean needVector) {
@@ -193,7 +214,7 @@ public class QueryInterpreter {
         }
         Stored merged = new Stored(
                 expanded != null ? expanded : stored.terms(),
-                expanded != null ? gemini.model() : stored.termsModel(),
+                expanded != null ? termsModel() : stored.termsModel(),
                 embedded != null ? embedded : stored.vector(),
                 embedded != null ? gemini.embeddingModel() : stored.embeddingModel());
         if (expanded != null || embedded != null) {

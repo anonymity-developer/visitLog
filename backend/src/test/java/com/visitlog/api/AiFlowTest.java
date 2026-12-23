@@ -126,7 +126,7 @@ class AiFlowTest extends ApiTestSupport {
         assertThat(request.path("model").asText()).isEqualTo("gemini-3.8-flash");
         assertThat(request.at("/input/1/type").asText()).isEqualTo("image");
         assertThat(request.at("/input/2/mime_type").asText()).isEqualTo("image/jpeg");
-        assertThat(request.at("/input/0/text").asText()).contains("합성 버거집", "감자튀김이 바삭했다");
+        assertThat(request.at("/input/0/text").asText()).contains("합성 버거집", "감자튀김이 바삭했다", "주재료");
         assertThat(call.body()).doesNotContain("김비밀친구").doesNotContain("private-file-name")
                 .doesNotContain("35.1").doesNotContain("129.1");
 
@@ -226,6 +226,29 @@ class AiFlowTest extends ApiTestSupport {
     }
 
     @Test
+    void genericRelatedTermsAreIgnoredAndTermsOfAnOlderPromptAreAskedAgain() throws Exception {
+        long plain = createPlace(USER_A, "알파", null, null).get("id").asLong();
+        long pork = confirmedVisit(USER_A, "pork", 1, "2026-10-05", null, plain).get("id").asLong();
+        long noodles = confirmedVisit(USER_A, "noodles", 1, "2026-10-06", null, plain).get("id").asLong();
+        index(pork, null, "탕수육", "돼지고기", "식당");
+        index(noodles, null, "짜장면", "식당");
+        QUERY_OUTPUT.set("{\"terms\": [\"고기\", \"돼지고기\", \"식당\", \"맛집\"]}");
+
+        // "식당" would match every restaurant visit, so it does not widen the search.
+        assertThat(search("고기", Map.of())).containsExactly(pork);
+        getAs(USER_A, "/api/v1/search/interpret?q=" + "고기").andExpect(jsonPath("$.terms.length()").value(2));
+        assertThat(REQUESTS).hasSize(1);
+
+        // Terms stored by an older prompt version are asked again.
+        jdbc.sql("UPDATE search_interpretation SET terms_model = 'gemini-3.8-flash'").update();
+        interpreter.clearMemoryCache();
+        assertThat(search("고기", Map.of())).containsExactly(pork);
+        assertThat(REQUESTS).hasSize(2);
+        assertThat(jdbc.sql("SELECT terms_model FROM search_interpretation WHERE query_key = '고기'")
+                .query(String.class).single()).isEqualTo("gemini-3.8-flash/expand-v2");
+    }
+
+    @Test
     void textOnlyModeAnswersWithoutTheModelAndKeepsTheSameTopRanks() throws Exception {
         long plain = createPlace(USER_A, "알파", null, null).get("id").asLong();
         long byNote = confirmedVisit(USER_A, "fast-note", 1, "2026-10-01", null, plain).get("id").asLong();
@@ -258,7 +281,7 @@ class AiFlowTest extends ApiTestSupport {
         long mixed = confirmedVisit(USER_A, "mixed", 1, "2026-09-21", null, plain).get("id").asLong();
         long food = confirmedVisit(USER_A, "food", 1, "2026-09-22", null, plain).get("id").asLong();
         index(beach, "바다 해변 파도", "모래");
-        index(mixed, "바다 조용", "골목"); // cosine about 0.70: above the 0.60 floor, far below the best
+        index(mixed, "바다 조용", "골목"); // cosine about 0.70: above the 0.65 floor, far below the best
         index(food, "분식", "떡볶이");
 
         assertThat(search("물결치는 곳 파도", Map.of())).containsExactly(beach);

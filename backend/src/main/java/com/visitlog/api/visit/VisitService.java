@@ -66,7 +66,7 @@ public class VisitService {
     public VisitService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
                         PlaceService places, PhotoStorage storage, QueryInterpreter interpreter,
                         VisitTagging tagging, GeminiClient gemini,
-                        @Value("${visitlog.ai.embedding.min-similarity:0.60}") double minSimilarity,
+                        @Value("${visitlog.ai.embedding.min-similarity:0.65}") double minSimilarity,
                         @Value("${visitlog.ai.embedding.relative-margin:0.05}") double relativeMargin) {
         this.jdbc = jdbc;
         this.interpreter = interpreter;
