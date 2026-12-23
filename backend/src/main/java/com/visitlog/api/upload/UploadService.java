@@ -74,7 +74,8 @@ public class UploadService {
     private record AcceptedFile(int index, String fileName, long size, ImageInspector.Inspected image) {
     }
 
-    private record StoredFile(AcceptedFile file, String storageKey, String thumbnailKey) {
+    /** An inspected image already written to storage, waiting for its {@code photo} row. */
+    public record StoredFile(AcceptedFile file, String storageKey, String thumbnailKey) {
     }
 
     private record Validation(List<AcceptedFile> accepted, List<RejectedFile> rejected) {
@@ -112,6 +113,45 @@ public class UploadService {
             deleteQuietly(stored);
             throw e;
         }
+    }
+
+    /**
+     * Reads, inspects and writes every file to storage for a caller that inserts the rows itself in its own
+     * transaction (photos added to a confirmed visit). Unlike an upload, one unreadable file rejects the whole
+     * request: the user picked these exact photos for one record. On any failure nothing stays in storage.
+     */
+    public List<StoredFile> storeAll(long userId, List<MultipartFile> files) {
+        List<byte[]> contents = readAll(files);
+        Validation validation = inspect(files, contents);
+        if (!validation.rejected().isEmpty()) {
+            throw ApiException.validation("사진으로 읽을 수 없는 파일이 있습니다.", validation.rejected());
+        }
+        List<StoredFile> stored = new ArrayList<>();
+        try {
+            for (AcceptedFile file : validation.accepted()) {
+                stored.add(store(userId, file, contents.get(file.index())));
+            }
+            return stored;
+        } catch (Throwable e) {
+            deleteQuietly(stored);
+            throw e;
+        }
+    }
+
+    /** Removes files from {@link #storeAll} whose rows were never committed. */
+    public void discardStored(List<StoredFile> stored) {
+        deleteQuietly(stored);
+    }
+
+    /**
+     * Inserts photo rows for stored files at the end of the batch's upload order and returns their ids in the
+     * same order. Call inside a transaction that already holds the batch row lock.
+     */
+    public List<Long> insertIntoBatch(long userId, long batchId, List<StoredFile> stored) {
+        int nextOrder = jdbc.sql("""
+                SELECT COALESCE(MAX(upload_order), -1) + 1 FROM photo WHERE batch_id = :b AND user_id = :u
+                """).param("b", batchId).param("u", userId).query(Integer.class).single();
+        return insertPhotos(userId, batchId, stored, nextOrder, Inputs.nowUtc()).stream().map(PhotoDto::id).toList();
     }
 
     public List<PhotoDto> listPhotos(CurrentUser user, long batchId) {

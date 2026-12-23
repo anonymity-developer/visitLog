@@ -7,7 +7,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
 import { listPlaces } from '../api/places'
-import { deleteVisit, getVisit, listVisits, updateVisit } from '../api/visits'
+import { deleteVisit, getVisit, listVisits, replaceVisitPhotos, updateVisit, type VisitPhotoSlot } from '../api/visits'
 import DeleteVisitDialog from '../components/DeleteVisitDialog.vue'
 import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
@@ -15,6 +15,7 @@ import StateMessage from '../components/StateMessage.vue'
 import VisitEditForm from '../components/VisitEditForm.vue'
 import StarScore from '../components/ui/StarScore.vue'
 import { formatLocalDate, formatLocalTime } from '../composables/dateFormat'
+import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useToast } from '../composables/useToast'
 import type { Place, Visit } from '../types/api'
@@ -137,13 +138,17 @@ async function loadLatestIntoForm() {
   toast.show('최신 내용을 불러왔어요.')
 }
 
-async function save(fields: DraftFields) {
+async function save(fields: DraftFields, photos: VisitPhotoSlot[] | null) {
   if (!visit.value || busy.value) return
   busy.value = 'save'
   notice.value = null
   try {
     // visit.version only moves when the user saves or loads the latest, so a retry after a 409 conflicts again.
-    visit.value = await updateVisit(visit.value.id, { version: visit.value.version, ...fields })
+    // Fields go first: if the photos then fail, a retry finds the fields already saved and sends only the photos.
+    if (!sameFields(fields, fieldsOf(formOf(visit.value)))) {
+      visit.value = await updateVisit(visit.value.id, { version: visit.value.version, ...fields })
+    }
+    if (photos) visit.value = await replaceVisitPhotos(visit.value.id, visit.value.version, photos)
     busy.value = null
     toast.show('기록을 수정했어요.')
     await closeEdit()
@@ -275,7 +280,7 @@ onBeforeUnmount(() => (unmounted = true))
       </div>
     </section>
 
-    <section class="visit-section" aria-labelledby="visit-photos-title">
+    <section v-if="!editing" class="visit-section" aria-labelledby="visit-photos-title">
       <h2 id="visit-photos-title" class="section-title">사진 <span class="count tnum">{{ visit.photos.length }}</span></h2>
       <div class="panel">
         <div class="thumb-grid thumb-grid-lg">

@@ -42,6 +42,7 @@
 | 초안 | `GET /drafts/{draftId}/weather`, `GET /drafts/{draftId}/image-hints` | 초안 날씨, 사진 단서 |
 | 기록 | `GET /visits`, `GET /visits/page`, `GET /visits/recent`, `GET /visits/map` | 목록, 커서 페이지·검색, 홈 최근 기록, 지도 핀 |
 | 기록 | `GET·PATCH·DELETE /visits/{visitId}` | 상세, 수정(version, 날짜 필수), 삭제 |
+| 기록 | `PUT /visits/{visitId}/photos` | 사진 추가·삭제·순서(첫 장이 대표), version |
 | 기록 | `GET /visits/weather`, `GET /visits/weather/capabilities` | 기록별 날씨 |
 | 홈 | `GET /me/summary` | 다녀온 장소·사진·일기 수 |
 | Days | `GET /days/page` | 날짜별 기록·일기 피드 |
@@ -118,6 +119,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 | `GET /api/v1/visits/map` | `from`, `to`(선택) | `MapPin[]`. 좌표 있는 장소만, 기간 내 방문이 있는 장소만. 핀은 placeId 기준으로 묶음 |
 | `GET /api/v1/visits/{visitId}` | | `Visit` |
 | `PATCH /api/v1/visits/{visitId}` | `{version, localDate, localTime, placeId, companion, note}` (편집 가능 필드 전체를 보냄, null은 비움) | `200 Visit` version+1. version 불일치 `409 VERSION_CONFLICT` |
+| `PUT /api/v1/visits/{visitId}/photos` | multipart `version`(필수), `order`(1~10개, 순서대로 기존 사진 id 또는 새 파일 자리 `new:i`), `photos`(새 파일, 선택) | `200 Visit` version+1. 기록의 사진 목록을 `order`대로 통째로 바꾼다. 첫 장이 대표 사진이다. 빠진 사진은 행과 파일을 지운다. 새 사진은 원본 업로드 배치와 원본 초안에 붙여 재분석·정리할 업로드에 다시 잡히지 않는다. 새 사진은 분석하지 않으므로 날짜·시각·장소는 그대로다. 순서가 바뀌면 AI 색인을 다시 대기열에 넣는다. version 없음, 0장·11장 이상, 중복, 이 기록에 없는 사진 id, 자리를 받지 못한 파일, 읽을 수 없는 파일은 `400`(저장한 파일은 지움). version 불일치 `409 VERSION_CONFLICT`, 남의 기록은 `404` |
 | `DELETE /api/v1/visits/{visitId}?version=n` | version 필수 | `204`. version 불일치 `409 VERSION_CONFLICT`, 이미 삭제됐으면 `404` |
 | `GET /api/v1/photos/{photoId}/thumbnail` | | `image/jpeg`, 긴 변 480px, EXIF 없음 |
 

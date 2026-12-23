@@ -7,11 +7,13 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.PageQuery;
@@ -21,9 +23,11 @@ import com.visitlog.api.common.PageQuery;
 public class VisitController {
 
     private final VisitService visits;
+    private final VisitPhotoService visitPhotos;
 
-    public VisitController(VisitService visits) {
+    public VisitController(VisitService visits, VisitPhotoService visitPhotos) {
         this.visits = visits;
+        this.visitPhotos = visitPhotos;
     }
 
     @GetMapping
@@ -63,6 +67,15 @@ public class VisitController {
     public VisitDto update(CurrentUser user, @PathVariable("visitId") long visitId,
                            @RequestBody UpdateVisitRequest request) {
         return visits.update(user, visitId, request);
+    }
+
+    /** Multipart: {@code version}, {@code order} (photo ids and {@code new:i}, cover first), optional {@code photos}. */
+    @PutMapping("/{visitId}/photos")
+    public VisitDto replacePhotos(CurrentUser user, @PathVariable("visitId") long visitId,
+                                  @RequestParam(name = "version", required = false) Integer version,
+                                  @RequestParam(name = "order", required = false) List<String> order,
+                                  @RequestParam(name = "photos", required = false) List<MultipartFile> photos) {
+        return visitPhotos.replace(user, visitId, version, order, photos);
     }
 
     @DeleteMapping("/{visitId}")
