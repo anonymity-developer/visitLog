@@ -24,7 +24,7 @@ import StateMessage from '../components/StateMessage.vue'
 import { createMap, DEFAULT_CENTER, DEFAULT_ZOOM, type LatLng, type MapHandle, type PinMarker } from '../components/map'
 import StarScore from '../components/ui/StarScore.vue'
 import { thumbnailSrc } from '../composables/useCurrentUser'
-import { formatKoreanTime, formatLocalDate, formatShortDate } from '../composables/useDateFilter'
+import { formatKoreanTime, formatLocalDate, formatShortDate } from '../composables/dateFormat'
 import {
   categoryCounts, groupByPlace, groupByRegion, PLACE_SORTS, sortPlaces, summarizePlace, type PlaceSummary,
 } from '../composables/usePlaces'

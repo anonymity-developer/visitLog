@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { listJournals, moodFor, type Mood } from '../api/journals'
 import { listVisits } from '../api/visits'
-import { toIsoDate } from '../composables/useDateFilter'
+import { toIsoDate } from '../composables/dateFormat'
 
 /**
  * Month calendar: a blue ring marks days with visits, and a journal's mood emoji on a tinted cell marks

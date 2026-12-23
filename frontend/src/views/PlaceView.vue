@@ -12,7 +12,7 @@ import WeatherLabel from '../components/WeatherLabel.vue'
 import { createMap, type MapHandle } from '../components/map'
 import StarScore from '../components/ui/StarScore.vue'
 import { thumbnailSrc } from '../composables/useCurrentUser'
-import { formatDayHeading, formatKoreanTime, formatShortDate } from '../composables/useDateFilter'
+import { formatDayHeading, formatKoreanTime, formatShortDate } from '../composables/dateFormat'
 import { compareVisitsNewest, summarizePlace, type PlaceSummary } from '../composables/usePlaces'
 import { useVisitWeather } from '../composables/useVisitWeather'
 

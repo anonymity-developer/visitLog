@@ -12,7 +12,7 @@ import WeatherLabel from '../components/WeatherLabel.vue'
 import { useCursorFeed } from '../composables/useCursorFeed'
 import { listJournals } from '../api/journals'
 import { listVisits } from '../api/visits'
-import { formatDayHeading, formatKoreanTime, toIsoDate } from '../composables/useDateFilter'
+import { formatDayHeading, formatKoreanTime, toIsoDate } from '../composables/dateFormat'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Place, Visit } from '../types/api'
 

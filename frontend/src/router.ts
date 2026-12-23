@@ -30,10 +30,10 @@ export const router = createRouter({
       props: (route) => ({ placeId: Number(route.params.placeId) }),
       meta: { title: '장소' },
     },
-    // The Days feed replaces the timeline in the next step; until then /days shows it.
+    // Days (dates with visits or a journal) replaced the timeline and the journal list; old links still land there.
     { path: '/days', name: 'days', component: () => import('./views/DaysView.vue'), meta: { title: 'Days' } },
     { path: '/timeline', redirect: '/days' },
-    { path: '/journal', name: 'journals', component: () => import('./views/JournalListView.vue'), meta: { title: '일기' } },
+    { path: '/journal', redirect: '/days' },
     { path: '/journal/write', redirect: () => ({ name: 'day', params: { localDate: todayInKorea() }, query: { write: '1' } }) },
     {
       path: '/days/:localDate(\\d{4}-\\d{2}-\\d{2})',

@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import VisitCalendar from './VisitCalendar.vue'
 import BottomSheet from './ui/BottomSheet.vue'
-import { toIsoDate } from '../composables/useDateFilter'
+import { toIsoDate } from '../composables/dateFormat'
 
 /**
  * The tab bar's + : upload photos, or write a journal. A journal first asks for its day (today is picked),

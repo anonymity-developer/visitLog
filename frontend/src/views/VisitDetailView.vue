@@ -14,7 +14,7 @@ import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitEditForm from '../components/VisitEditForm.vue'
 import StarScore from '../components/ui/StarScore.vue'
-import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
+import { formatLocalDate, formatLocalTime } from '../composables/dateFormat'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useToast } from '../composables/useToast'
 import type { Place, Visit } from '../types/api'
@@ -167,9 +167,10 @@ async function remove() {
   busy.value = 'delete'
   deleteError.value = ''
   try {
+    const day = visit.value.localDate
     await deleteVisit(visit.value.id, visit.value.version)
-    // The user may have moved on while the request was running; do not pull them back.
-    if (!unmounted) await router.replace('/timeline')
+    // Back to the visit's day (its journal and other visits); the user may have moved on meanwhile.
+    if (!unmounted) await router.replace(day ? { name: 'day', params: { localDate: day } } : '/days')
   } catch (error) {
     if (isApiError(error, 'VERSION_CONFLICT')) {
       confirmingDelete.value = false
@@ -202,7 +203,7 @@ onBeforeUnmount(() => (unmounted = true))
     title="기록을 찾을 수 없어요"
     description="삭제됐거나 다른 사용자의 기록일 수 있어요."
   >
-    <RouterLink to="/timeline" class="button">타임라인으로</RouterLink>
+    <RouterLink to="/days" class="button">Days로 가기</RouterLink>
   </StateMessage>
   <StateMessage v-else-if="state === 'error'" kind="error" title="기록을 불러오지 못했어요" :description="loadError" @retry="load" />
 

@@ -569,7 +569,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="hasPhotos" class="actions">
-      <RouterLink v-if="confirmedCount > 0" to="/timeline" class="button">타임라인 보기</RouterLink>
+      <RouterLink v-if="confirmedCount > 0" to="/days" class="button">Days에서 보기</RouterLink>
     </div>
     <!-- Keeps the bottom of the open card reachable above the floating panel. -->
     <div v-if="selected.size > 0" class="move-panel-spacer" aria-hidden="true"></div>

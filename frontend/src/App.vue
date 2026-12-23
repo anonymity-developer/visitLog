@@ -13,7 +13,7 @@ const route = useRoute()
 const router = useRouter()
 const { y } = useWindowScroll()
 
-const TAB_ROUTES = ['home', 'places', 'days', 'journals', 'upload']
+const TAB_ROUTES = ['home', 'places', 'days', 'upload']
 const isTab = computed(() => TAB_ROUTES.includes(String(route.name)))
 const isMap = computed(() => route.name === 'places' && route.query.view === 'map')
 /** Search sits in the app bar of the Places and Days tabs; Home has its own search field. */
@@ -71,7 +71,7 @@ function goBack() {
       <RouterLink to="/places" class="tab" active-class="is-active" aria-label="장소" :class="{ 'is-active': route.name === 'place' }">
         <MapPinned :size="24" aria-hidden="true" />Places
       </RouterLink>
-      <RouterLink to="/days" class="tab" active-class="is-active" aria-label="하루" :class="{ 'is-active': route.name === 'journals' || route.name === 'day' }">
+      <RouterLink to="/days" class="tab" active-class="is-active" aria-label="하루" :class="{ 'is-active': route.name === 'day' }">
         <CalendarDays :size="24" aria-hidden="true" />Days
       </RouterLink>
       <button type="button" class="tab tab-upload" :class="{ 'is-active': route.name === 'upload' }" aria-label="기록 남기기"

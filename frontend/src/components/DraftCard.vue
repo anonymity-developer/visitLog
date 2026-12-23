@@ -7,7 +7,7 @@ import { useVisitWeather, type VisitWeather } from '../composables/useVisitWeath
 import RatingPicker from './RatingPicker.vue'
 import { draftTitle } from '../composables/draftLabel'
 import { fieldsOf, formOf, sameFields } from '../composables/recordForm'
-import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
+import { formatLocalDate, formatLocalTime } from '../composables/dateFormat'
 import type { Draft, Place } from '../types/api'
 import type { DraftFields, DraftForm } from '../types/ui'
 import GroupingEvidence from './GroupingEvidence.vue'
