@@ -16,11 +16,17 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.visitlog.api.ai.GeminiClient;
+import com.visitlog.api.ai.QueryInterpreter;
+import com.visitlog.api.ai.QueryInterpreter.Interpretation;
+import com.visitlog.api.ai.Vectors;
+import com.visitlog.api.ai.VisitTagging;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.common.Inputs;
@@ -46,10 +52,28 @@ public class VisitService {
     private final PlaceService places;
     private final PhotoStorage storage;
     private final TransactionTemplate tx;
+    private final QueryInterpreter interpreter;
+    private final VisitTagging tagging;
+    private final GeminiClient gemini;
+    private final double minSimilarity;
+    private final double relativeMargin;
+
+    /** Search results are ranked in memory; a search returns at most this many visits over all its pages. */
+    static final int SEARCH_RESULTS_MAX = 200;
+    /** At most this many visits are added by vector similarity alone. */
+    static final int VECTOR_RESULTS_MAX = 30;
 
     public VisitService(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhotoQueries photos,
-                        PlaceService places, PhotoStorage storage) {
+                        PlaceService places, PhotoStorage storage, QueryInterpreter interpreter,
+                        VisitTagging tagging, GeminiClient gemini,
+                        @Value("${visitlog.ai.embedding.min-similarity:0.65}") double minSimilarity,
+                        @Value("${visitlog.ai.embedding.relative-margin:0.05}") double relativeMargin) {
         this.jdbc = jdbc;
+        this.interpreter = interpreter;
+        this.tagging = tagging;
+        this.gemini = gemini;
+        this.minSimilarity = minSimilarity;
+        this.relativeMargin = relativeMargin;
         this.tx = new TransactionTemplate(transactionManager);
         this.storage = storage;
         this.photos = photos;
@@ -95,7 +119,16 @@ public class VisitService {
     }
 
     public PageQuery.Page<VisitDto> page(CurrentUser user, PageQuery page, String cursor,
-                                         String from, String to, String dates) {
+                                         String from, String to, String dates, String q) {
+        return page(user, page, cursor, from, to, dates, q, true);
+    }
+
+    /**
+     * {@code ai=false} answers a search from content text and stored tags only (tiers 1-2, no model call), so the
+     * client can show those at once and then ask again with AI; the first ranks of both answers are the same.
+     */
+    public PageQuery.Page<VisitDto> page(CurrentUser user, PageQuery page, String cursor,
+                                         String from, String to, String dates, String q, boolean ai) {
         Range range = range(from, to);
         boolean unknown = switch (dates == null ? "all" : dates) {
             case "all" -> false;
@@ -105,9 +138,14 @@ public class VisitService {
         if (unknown && (range.from() != null || range.to() != null)) {
             throw ApiException.validation("날짜 미상 조회에는 기간을 지정할 수 없습니다.");
         }
+        String query = QueryInterpreter.normalize(q);
 
-        String scope = "visits|" + user.id() + "|" + unknown + "|" + range.from() + "|" + range.to();
+        String scope = "visits|" + user.id() + "|" + unknown + "|" + range.from() + "|" + range.to()
+                + "|" + PageQuery.queryScope(query) + (query != null && !ai ? "|text" : "");
         String key = page.key(cursor, scope);
+        if (query != null) {
+            return search(user.id(), page, scope, key, range, unknown, query, ai);
+        }
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM visit WHERE user_id = :u");
         Map<String, Object> params = new HashMap<>();
         params.put("u", user.id());
@@ -133,6 +171,136 @@ public class VisitService {
         List<VisitRow> items = hasMore ? rows.subList(0, page.limit()) : rows;
         String next = hasMore ? page.cursor(scope, VisitPosition.key(items.getLast())) : null;
         return new PageQuery.Page<>(assemble(user.id(), items), next);
+    }
+
+    // ---------------------------------------------------------------- search
+
+    /**
+     * Ranked search, best first; inside a tier in the requested date order (vector tier: most similar first).
+     * <ol>
+     * <li>the text in the place name, note or companion</li>
+     * <li>the text in one of the visit's AI search tags</li>
+     * <li>an AI-related term ("햄버거" → 피자) in a tag, the place name or the note</li>
+     * <li>the visit's AI document embedding close to the query embedding</li>
+     * </ol>
+     * A visit appears once, in its best tier. Pages are offsets into this ranking (cursor key {@code @offset}).
+     */
+    private PageQuery.Page<VisitDto> search(long userId, PageQuery page, String scope, String key, Range range,
+                                            boolean unknown, String query, boolean ai) {
+        int offset = 0;
+        if (key != null) {
+            if (!key.matches("@[0-9]{1,4}")) {
+                throw PageQuery.invalidCursor();
+            }
+            offset = Integer.parseInt(key.substring(1));
+        }
+        // Outside any transaction: the model calls can take seconds.
+        Interpretation interpretation = ai ? interpreter.interpret(query) : Interpretation.NONE;
+        String lowered = query.toLowerCase(java.util.Locale.ROOT);
+        List<String> related = interpretation.terms().stream()
+                .filter(term -> !term.equals(lowered))
+                .toList();
+
+        java.util.LinkedHashSet<Long> ranked = new java.util.LinkedHashSet<>();
+        Map<String, Object> params = new HashMap<>();
+        params.put("q", PageQuery.likePattern(query));
+        ranked.addAll(searchIds(userId, page, range, unknown, params, TEXT_MATCH));
+        ranked.addAll(searchIds(userId, page, range, unknown, params,
+                "EXISTS (SELECT 1 FROM visit_search_tag st WHERE st.visit_id = visit.id AND LOWER(st.tag) LIKE :q ESCAPE '!')"));
+        if (!related.isEmpty()) {
+            List<String> conditions = new ArrayList<>();
+            for (int i = 0; i < related.size(); i++) {
+                String name = "r" + i;
+                params.put(name, PageQuery.likePattern(related.get(i)));
+                conditions.add(TEXT_MATCH_NO_COMPANION.replace(":q", ":" + name));
+                conditions.add("EXISTS (SELECT 1 FROM visit_search_tag st WHERE st.visit_id = visit.id"
+                        + " AND LOWER(st.tag) LIKE :" + name + " ESCAPE '!')");
+            }
+            ranked.addAll(searchIds(userId, page, range, unknown, params, String.join(" OR ", conditions)));
+        }
+        if (interpretation.vector() != null) {
+            ranked.addAll(similarIds(userId, range, unknown, interpretation.vector()));
+        }
+
+        List<Long> all = ranked.stream().limit(SEARCH_RESULTS_MAX).toList();
+        if (offset > all.size()) {
+            throw PageQuery.invalidCursor();
+        }
+        List<Long> slice = all.subList(offset, Math.min(all.size(), offset + page.limit()));
+        String next = offset + slice.size() < all.size() ? page.cursor(scope, "@" + (offset + slice.size())) : null;
+        if (slice.isEmpty()) {
+            return new PageQuery.Page<>(List.of(), next);
+        }
+        Map<Long, VisitRow> byId = new HashMap<>();
+        jdbc.sql("SELECT " + COLUMNS + " FROM visit WHERE user_id = :u AND id IN (:ids)")
+                .param("u", userId).param("ids", slice)
+                .query(VisitRow::map).list()
+                .forEach(row -> byId.put(row.id(), row));
+        // A visit deleted between the ranking and this read is skipped.
+        List<VisitRow> rows = slice.stream().map(byId::get).filter(Objects::nonNull).toList();
+        return new PageQuery.Page<>(assemble(userId, rows), next);
+    }
+
+    /** Text columns of {@code visit} (no alias) containing {@code :q}. */
+    private static final String TEXT_MATCH = "LOWER(note) LIKE :q ESCAPE '!' OR LOWER(companion) LIKE :q ESCAPE '!'"
+            + " OR EXISTS (SELECT 1 FROM place sp WHERE sp.id = visit.place_id AND sp.user_id = visit.user_id"
+            + " AND LOWER(sp.name) LIKE :q ESCAPE '!')";
+    /** Related terms are about places and food, so they are not matched against companion names. */
+    private static final String TEXT_MATCH_NO_COMPANION = "LOWER(note) LIKE :q ESCAPE '!'"
+            + " OR EXISTS (SELECT 1 FROM place sp WHERE sp.id = visit.place_id AND sp.user_id = visit.user_id"
+            + " AND LOWER(sp.name) LIKE :q ESCAPE '!')";
+
+    private List<Long> searchIds(long userId, PageQuery page, Range range, boolean unknown,
+                                 Map<String, Object> shared, String condition) {
+        StringBuilder sql = new StringBuilder("SELECT id FROM visit WHERE user_id = :u");
+        Map<String, Object> params = new HashMap<>(shared);
+        params.put("u", userId);
+        params.put("limit", SEARCH_RESULTS_MAX);
+        appendRange(sql, params, range, "");
+        if (unknown) {
+            sql.append(" AND local_date IS NULL");
+        }
+        String direction = page.direction();
+        sql.append(" AND (").append(condition).append(")")
+                .append(" ORDER BY (local_date IS NULL), local_date").append(direction)
+                .append(", (local_time IS NULL), local_time").append(direction)
+                .append(", id").append(direction).append(" LIMIT :limit");
+        return jdbc.sql(sql.toString()).params(params).query(Long.class).list();
+    }
+
+    /**
+     * Visits whose stored embedding (same model) has cosine similarity of at least {@code minSimilarity} with the
+     * query and within {@code relativeMargin} of the best score, most similar first. Embedding scores sit close
+     * together, so the relative cut keeps only the clearly closest visits. A user has at most a few thousand
+     * visits, so vectors are compared in memory.
+     */
+    private List<Long> similarIds(long userId, Range range, boolean unknown, float[] query) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT d.visit_id, d.embedding FROM visit_search_doc d JOIN visit ON visit.id = d.visit_id
+                WHERE visit.user_id = :u AND d.embedding_model = :m AND d.embedding IS NOT NULL""");
+        Map<String, Object> params = new HashMap<>();
+        params.put("u", userId);
+        params.put("m", gemini.embeddingModel());
+        appendRange(sql, params, range, "visit.");
+        if (unknown) {
+            sql.append(" AND visit.local_date IS NULL");
+        }
+        record Scored(long visitId, double score) {
+        }
+        List<Scored> scored = new ArrayList<>();
+        jdbc.sql(sql.toString()).params(params).query(rs -> {
+            double score = Vectors.cosine(query, Vectors.fromBytes(rs.getBytes("embedding")));
+            if (score >= minSimilarity) {
+                scored.add(new Scored(rs.getLong("visit_id"), score));
+            }
+        });
+        double best = scored.stream().mapToDouble(Scored::score).max().orElse(1);
+        return scored.stream()
+                .filter(item -> item.score() >= best - relativeMargin)
+                .sorted(Comparator.comparingDouble(Scored::score).reversed().thenComparingLong(Scored::visitId))
+                .limit(VECTOR_RESULTS_MAX)
+                .map(Scored::visitId)
+                .toList();
     }
 
     private static void appendSeek(StringBuilder sql, Map<String, Object> params, VisitPosition position,
@@ -233,6 +401,12 @@ public class VisitService {
 
         // The response is read in the same transaction, so it is exactly the version this request wrote.
         return tx.execute(status -> {
+            record Indexed(Long placeId, String note) {
+            }
+            Indexed before = jdbc.sql("SELECT place_id, note FROM visit WHERE id = :id AND user_id = :u FOR UPDATE")
+                    .param("id", visitId).param("u", user.id())
+                    .query((rs, n) -> new Indexed(rs.getObject("place_id", Long.class), rs.getString("note")))
+                    .optional().orElseThrow(ApiException::notFound);
             int updated = jdbc.sql("""
                             UPDATE visit
                             SET local_date = :d, local_time = :t, place_id = :p, companion = :c, note = :n,
@@ -253,6 +427,10 @@ public class VisitService {
                     .update();
             if (updated == 0) {
                 throw missingOrStale(user.id(), visitId);
+            }
+            // The AI search index is built from the place name, note and photos; index again when those change.
+            if (!Objects.equals(before.placeId(), request.placeId()) || !Objects.equals(before.note(), note)) {
+                tagging.reset(visitId, VisitTagging.QUEUED);
             }
             return get(user.id(), visitId);
         });
@@ -382,7 +560,8 @@ public class VisitService {
         }
         Map<Long, PlaceDto> placeById = places.findOwned(userId,
                 rows.stream().map(VisitRow::placeId).filter(Objects::nonNull).distinct().toList());
-        Map<Long, List<PhotoDto>> photosByVisit = photos.byVisitIds(userId, rows.stream().map(VisitRow::id).toList());
+        List<Long> ids = rows.stream().map(VisitRow::id).toList();
+        Map<Long, List<PhotoDto>> photosByVisit = photos.byVisitIds(userId, ids);
         return rows.stream()
                 .map(row -> new VisitDto(row.id(), row.version(), Inputs.formatDate(row.localDate()),
                         Inputs.formatTime(row.localTime()),

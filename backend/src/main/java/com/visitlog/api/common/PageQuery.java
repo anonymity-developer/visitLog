@@ -53,6 +53,30 @@ public record PageQuery(boolean newest, int limit) {
                 (scope + "|" + newest + "|" + key).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Cursor scope part for a search text: a short digest, so long queries keep cursors under the length limit.
+     * {@code "-"} when there is no search.
+     */
+    public static String queryScope(String query) {
+        if (query == null) {
+            return "-";
+        }
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(query.getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest, 0, 8);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Lower-cased {@code %text%} pattern for {@code LIKE ... ESCAPE '!'}. */
+    public static String likePattern(String text) {
+        String escaped = text.toLowerCase(java.util.Locale.ROOT)
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return "%" + escaped + "%";
+    }
+
     public static ApiException invalidCursor() {
         return ApiException.validation("cursor가 현재 조회 조건과 맞지 않습니다.");
     }

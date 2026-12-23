@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { draftJournal } from '../api/ai'
 import { errorMessage, isApiError } from '../api/client'
 import { deleteJournal, getJournal, MOODS, moodFor, saveJournal, type Journal, type Mood } from '../api/journals'
 import { listVisits } from '../api/visits'
 import DayPhotoCarousel from '../components/DayPhotoCarousel.vue'
 import StateMessage from '../components/StateMessage.vue'
 import { formatDayHeading } from '../composables/useDateFilter'
+import { useAiCapabilities } from '../composables/useAiCapabilities'
 import { useConfirm } from '../composables/useConfirm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useToast } from '../composables/useToast'
@@ -31,6 +33,12 @@ const showForm = computed(() => !journal.value || editing.value)
 const savedMood = computed(() => moodFor(journal.value?.mood) ?? null)
 let controller: AbortController | null = null
 
+const ai = useAiCapabilities()
+const drafting = ref(false)
+const confirmingDraft = ref(false)
+/** True once an AI draft fills the form, until the user saves or reloads. */
+const draftApplied = ref(false)
+
 const dirty = computed(() =>
   form.title.trim() !== (journal.value?.title ?? '') ||
   form.body.trim() !== (journal.value?.body ?? '') ||
@@ -43,6 +51,8 @@ const missing = computed(() => [
 ])
 const hasContent = computed(() => missing.value.length === 0)
 function fill(record: Journal | null) {
+  draftApplied.value = false
+  confirmingDraft.value = false
   journal.value = record
   form.title = record?.title ?? ''
   form.body = record?.body ?? ''
@@ -55,6 +65,7 @@ async function load() {
   const signal = controller.signal
   state.value = 'loading'
   busy.value = null
+  drafting.value = false
   failure.value = ''
   conflict.value = false
   const date = props.localDate
@@ -71,6 +82,37 @@ async function load() {
     if (signal.aborted) return
     failure.value = errorMessage(error)
     state.value = 'error'
+  }
+}
+
+/** Asks before replacing text the user already wrote; never uses window.confirm. */
+function askDraft() {
+  if (drafting.value || busy.value) return
+  if (form.title.trim() || form.body.trim()) confirmingDraft.value = true
+  else void writeDraft()
+}
+
+async function writeDraft() {
+  confirmingDraft.value = false
+  if (drafting.value || busy.value || !controller) return
+  const signal = controller.signal
+  drafting.value = true
+  try {
+    const draft = await draftJournal(props.localDate, signal)
+    if (signal.aborted) return
+    form.title = draft.title ?? ''
+    form.body = draft.body ?? ''
+    draftApplied.value = true
+  } catch (error) {
+    if (signal.aborted) return
+    if (isApiError(error, 'NO_VISITS')) toast.show('이 날 확정한 방문이 없어서 초안을 만들 수 없어요', 'error', 3000)
+    else if (isApiError(error, 'AI_RATE_LIMITED')) toast.show('잠시 후 다시 시도해 주세요', 'error')
+    else {
+      if (isApiError(error, 'AI_DISABLED')) ai.value = { ...ai.value, journalDraft: false }
+      toast.show(errorMessage(error), 'error', 3000)
+    }
+  } finally {
+    if (!signal.aborted) drafting.value = false
   }
 }
 
@@ -217,7 +259,7 @@ onBeforeUnmount(() => controller?.abort())
       <div class="form-head">
         <h2 class="panel-title">{{ journal ? '일기 수정' : '일기 쓰기' }}</h2>
       </div>
-      <fieldset :disabled="busy !== null" class="journal-fields">
+      <fieldset :disabled="busy !== null || drafting" class="journal-fields">
         <fieldset class="mood-group">
           <legend class="journal-label">오늘의 감정 <em class="optional">필수</em></legend>
           <div class="moods">
@@ -227,6 +269,20 @@ onBeforeUnmount(() => controller?.abort())
             </label>
           </div>
         </fieldset>
+        <div v-if="ai.journalDraft" class="ai-draft">
+          <div v-if="confirmingDraft" class="ai-draft-confirm" role="group" aria-label="초안으로 바꾸기 확인">
+            <span>지금 쓴 내용을 초안으로 바꿀까요?</span>
+            <span class="ai-draft-confirm-actions">
+              <button type="button" class="button button-small button-primary" @click="writeDraft">바꾸기</button>
+              <button type="button" class="button button-small" @click="confirmingDraft = false">취소</button>
+            </span>
+          </div>
+          <button v-else type="button" class="button button-small button-tonal" :disabled="drafting" :aria-busy="drafting" @click="askDraft">
+            <span aria-hidden="true">✨</span> {{ drafting ? '초안을 쓰는 중…' : '방문 기록으로 초안 쓰기' }}
+          </button>
+          <p v-if="draftApplied" class="ai-draft-hint" role="status">AI가 쓴 초안이에요. 저장 전에 고쳐 주세요.</p>
+          <p v-else class="ai-draft-hint">장소명·메모·시각을 AI(Gemini)에 보내요. 동행인 이름은 보내지 않아요.</p>
+        </div>
         <label class="field">
           <span>제목 <em class="optional">필수</em></span>
           <input v-model="form.title" maxlength="100" required />
@@ -246,7 +302,7 @@ onBeforeUnmount(() => controller?.abort())
       <p v-if="missing.length" class="small muted">저장하려면 {{ missing.join(', ') }}이 필요해요.</p>
       <div class="form-actions">
         <button type="button" class="button" :disabled="(!journal && !dirty) || busy !== null" @click="cancelForm">취소</button>
-        <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null">
+        <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null || drafting">
           {{ busy === 'save' ? '저장 중…' : journal ? '수정' : '저장' }}
         </button>
       </div>
@@ -276,4 +332,8 @@ onBeforeUnmount(() => controller?.abort())
 .mood-choice input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
 .moods .mood-choice > span { width: 100%; flex-direction: column; justify-content: center; gap: 2px; padding: .55rem .25rem; border-radius: 16px; font-size: 13px; }
 .moods .mood-choice > span > span { font-size: 24px; line-height: 1.1; }
+.ai-draft { display: grid; gap: 6px; justify-items: start; margin-bottom: 1rem; }
+.ai-draft-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; width: 100%; padding: 12px 14px; border-radius: 14px; background: var(--primary-soft); color: var(--text); font-size: 14px; font-weight: 600; }
+.ai-draft-confirm-actions { display: inline-flex; gap: 6px; }
+.ai-draft-hint { margin: 0; color: var(--text-3); font-size: 13px; }
 </style>

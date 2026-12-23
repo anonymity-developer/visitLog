@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,9 +25,11 @@ import com.visitlog.api.journal.DayJournalService.PutJournal;
 class DayJournalController {
 
     private final DayJournalService journals;
+    private final JournalDraftService drafts;
 
-    DayJournalController(DayJournalService journals) {
+    DayJournalController(DayJournalService journals, JournalDraftService drafts) {
         this.journals = journals;
+        this.drafts = drafts;
     }
 
     @GetMapping
@@ -40,8 +43,14 @@ class DayJournalController {
                                  @RequestParam(name = "limit", required = false) String limit,
                                  @RequestParam(name = "cursor", required = false) String cursor,
                                  @RequestParam(name = "from", required = false) String from,
-                                 @RequestParam(name = "to", required = false) String to) {
-        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to);
+                                 @RequestParam(name = "to", required = false) String to,
+                                 @RequestParam(name = "q", required = false) String q) {
+        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to, q);
+    }
+
+    @PostMapping("/{date}/draft")
+    JournalDraftService.Draft draft(CurrentUser user, @PathVariable String date) {
+        return drafts.draft(user.id(), journals.parseDay(date));
     }
 
     @GetMapping("/{date}")
