@@ -49,6 +49,5 @@ Thumbs.db
 CLAUDE.local.md
 .claude/settings.local.json
 
-# Presentation and submission files (real photos, large binaries)
-/docs/발표/
-/제출/
+# Local working files: presentation, submission bundle (real photos, large binaries)
+/temp/
