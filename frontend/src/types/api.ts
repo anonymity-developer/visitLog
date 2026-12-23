@@ -40,6 +40,10 @@ export interface Place {
   providerUrl?: string | null
   /** Road or lot address shown under the name; null for pins placed by hand. */
   address?: string | null
+  /** Kakao category group code (e.g. FD6, CE7); null when Kakao has none or it is unknown. */
+  categoryCode?: string | null
+  /** Kakao category path, e.g. "음식점 > 한식 > 육류,고기". */
+  categoryName?: string | null
 }
 
 /** Why the server proposed a draft. Limits are those used when grouping; the rest describes the current photos. */

@@ -227,7 +227,7 @@ time {
   bottom: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   width: 100%;
   max-width: 560px;
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));

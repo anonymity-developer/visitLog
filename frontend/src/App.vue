@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useWindowScroll } from '@vueuse/core'
-import { BookHeart, CalendarDays, ChevronLeft, House, Map as MapIcon, Plus, UserRound } from 'lucide-vue-next'
+import { CalendarDays, ChevronLeft, House, MapPinned, Plus, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AppToast from './components/ui/AppToast.vue'
@@ -12,9 +12,9 @@ const route = useRoute()
 const router = useRouter()
 const { y } = useWindowScroll()
 
-const TAB_ROUTES = ['home', 'timeline', 'journals', 'map', 'upload']
+const TAB_ROUTES = ['home', 'places', 'days', 'journals', 'upload']
 const isTab = computed(() => TAB_ROUTES.includes(String(route.name)))
-const isMap = computed(() => route.name === 'map')
+const isMap = computed(() => route.name === 'places' && route.query.view === 'map')
 const userLabel = computed(() => users.find((user) => user.id === userId.value)?.label ?? '')
 
 function onUserChange(event: Event) {
@@ -24,7 +24,7 @@ function onUserChange(event: Event) {
 function goBack() {
   // history.state.back is set by vue-router when there is an in-app page to return to.
   if (window.history.state?.back) router.back()
-  else void router.push(route.name === 'day' ? '/journal' : route.name === 'visit' ? '/timeline' : '/')
+  else void router.push(route.name === 'day' ? '/days' : route.name === 'place' ? '/places' : route.name === 'visit' ? '/places' : '/')
 }
 </script>
 
@@ -58,20 +58,17 @@ function goBack() {
     </main>
 
     <nav class="tabbar" aria-label="주요 화면">
-      <RouterLink to="/" class="tab" exact-active-class="is-active">
-        <House :size="24" aria-hidden="true" />기록장
+      <RouterLink to="/" class="tab" exact-active-class="is-active" aria-label="홈">
+        <House :size="24" aria-hidden="true" />Home
       </RouterLink>
-      <RouterLink to="/timeline" class="tab" active-class="is-active">
-        <CalendarDays :size="24" aria-hidden="true" />타임라인
+      <RouterLink to="/places" class="tab" active-class="is-active" aria-label="장소" :class="{ 'is-active': route.name === 'place' }">
+        <MapPinned :size="24" aria-hidden="true" />Places
       </RouterLink>
-      <RouterLink to="/journal" class="tab" active-class="is-active" :class="{ 'is-active': route.name === 'day' }">
-        <BookHeart :size="24" aria-hidden="true" />일기
+      <RouterLink to="/days" class="tab" active-class="is-active" aria-label="하루" :class="{ 'is-active': route.name === 'journals' || route.name === 'day' }">
+        <CalendarDays :size="24" aria-hidden="true" />Days
       </RouterLink>
-      <RouterLink to="/map" class="tab" active-class="is-active">
-        <MapIcon :size="24" aria-hidden="true" />지도
-      </RouterLink>
-      <RouterLink to="/upload" class="tab tab-upload" active-class="is-active">
-        <span class="tab-icon"><Plus :size="20" stroke-width="2.6" aria-hidden="true" /></span>올리기
+      <RouterLink to="/upload" class="tab tab-upload" active-class="is-active" aria-label="기록 남기기">
+        <span class="tab-icon"><Plus :size="20" stroke-width="2.6" aria-hidden="true" /></span>Upload
       </RouterLink>
     </nav>
 
