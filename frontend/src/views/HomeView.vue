@@ -9,7 +9,7 @@ import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitCalendar from '../components/VisitCalendar.vue'
 import StarScore from '../components/ui/StarScore.vue'
-import { formatShortDate, toIsoDate, useDateFilter } from '../composables/useDateFilter'
+import { formatShortDate, toIsoDate } from '../composables/useDateFilter'
 import { useAutoRail } from '../composables/useAutoRail'
 import { useRecentBatches } from '../composables/useRecentBatches'
 import type { MapPin as PlacePin, UploadBatch, Visit } from '../types/api'
@@ -24,7 +24,6 @@ interface RecentVisit {
 }
 
 const router = useRouter()
-const filter = useDateFilter()
 const visits = ref<RecentVisit[]>([])
 const pins = ref<PlacePin[]>([])
 const status = ref<'loading' | 'ready' | 'error'>('loading')
@@ -75,10 +74,9 @@ const photoRail = ref<HTMLElement | null>(null)
 const rail = useAutoRail(photoRail)
 const isAnalyzing = computed(() => pending.value && ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(pending.value.status))
 
-/** A calendar day opens the timeline narrowed to that day (the filter is shared with the map). */
+/** A calendar day opens that day's page (its journal and visits), the same page Days links to. */
 function openDay(date: string) {
-  filter.setDay(date)
-  void router.push('/timeline')
+  void router.push({ name: 'day', params: { localDate: date } })
 }
 
 async function loadVisits() {

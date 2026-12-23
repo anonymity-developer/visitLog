@@ -239,14 +239,15 @@ onBeforeUnmount(() => (unmounted = true))
       />
     </template>
 
-    <section v-else class="panel">
-      <div class="form-head">
-        <h2 class="panel-title">기록 내용</h2>
-        <div class="form-head-actions">
+    <section v-else class="visit-section" aria-labelledby="visit-record-title">
+      <div class="section-head">
+        <h2 id="visit-record-title" class="section-title">기록</h2>
+        <div class="section-head-actions">
           <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
           <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
         </div>
       </div>
+      <div class="panel">
       <dl v-if="visit.companion || visit.note || visit.rating || visit.place" class="draft-summary">
         <div v-if="visit.companion">
           <dt>동행인</dt>
@@ -270,12 +271,15 @@ onBeforeUnmount(() => (unmounted = true))
       </dl>
       <p v-else class="muted">아직 남긴 소감이나 별점이 없어요.</p>
       <ExternalRating v-if="visit.place" :place="visit.place" />
+      </div>
     </section>
 
-    <section class="panel">
-      <h2 class="panel-title">사진 {{ visit.photos.length }}장</h2>
-      <div class="thumb-grid thumb-grid-lg">
-        <PhotoThumb v-for="photo in visit.photos" :key="photo.id" :url="photo.thumbnailUrl" :alt="photo.fileName" size="lg" />
+    <section class="visit-section" aria-labelledby="visit-photos-title">
+      <h2 id="visit-photos-title" class="section-title">사진 <span class="count tnum">{{ visit.photos.length }}</span></h2>
+      <div class="panel">
+        <div class="thumb-grid thumb-grid-lg">
+          <PhotoThumb v-for="photo in visit.photos" :key="photo.id" :url="photo.thumbnailUrl" :alt="photo.fileName" size="lg" />
+        </div>
       </div>
     </section>
 
@@ -297,6 +301,9 @@ onBeforeUnmount(() => (unmounted = true))
 </template>
 
 <style scoped>
+.visit-section { margin-bottom: 20px; }
+.visit-section > .panel { margin-bottom: 0; }
+.visit-section .draft-summary { margin-top: 0; }
 .place-link { display: inline-flex; align-items: center; gap: 2px; color: inherit; text-decoration: none; }
 .place-link svg { flex: none; color: var(--text-3); }
 .all-reviews { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-radius: var(--r-card); background: var(--card); color: var(--text); font-size: 16px; font-weight: 700; text-decoration: none; }

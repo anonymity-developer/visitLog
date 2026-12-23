@@ -274,27 +274,27 @@ onBeforeUnmount(() => controller?.abort())
 
   <div v-else class="day-layout">
     <section v-if="!showForm" class="day-section" aria-labelledby="day-journal-title">
-      <h2 id="day-journal-title" class="section-title">일기</h2>
+      <div class="section-head">
+        <h2 id="day-journal-title" class="section-title">일기</h2>
+        <div v-if="journal" class="section-head-actions">
+          <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
+          <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
+        </div>
+      </div>
       <p v-if="failure" class="small text-error" role="alert">
         {{ failure }}
         <button v-if="conflict" type="button" class="link-button" :disabled="busy !== null" @click="load">최신 일기 불러오기</button>
       </p>
-      <JournalCard v-if="journal" :journal="journal">
-        <template #actions>
-          <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
-          <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
-        </template>
-      </JournalCard>
+      <JournalCard v-if="journal" :journal="journal" />
       <div v-else class="section-empty">
         <span>아직 이날 일기가 없어요.</span>
         <button ref="writeButton" type="button" class="button button-small button-primary" @click="startEdit">일기 쓰기</button>
       </div>
     </section>
 
-    <form v-else class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
-      <div class="form-head">
-        <h2 class="panel-title">{{ journal ? '일기 수정' : '일기 쓰기' }}</h2>
-      </div>
+    <section v-else class="day-section" aria-labelledby="day-journal-form-title">
+    <h2 id="day-journal-form-title" class="section-title">{{ journal ? '일기 수정' : '일기 쓰기' }}</h2>
+    <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
       <fieldset :disabled="busy !== null || drafting" class="journal-fields">
         <fieldset class="mood-group">
           <legend class="journal-label">오늘의 감정 <em class="optional">필수</em></legend>
@@ -343,9 +343,10 @@ onBeforeUnmount(() => controller?.abort())
         </button>
       </div>
     </form>
+    </section>
 
     <section class="day-section" aria-labelledby="day-visits-title">
-      <h2 id="day-visits-title" class="section-title">그날 기록 <span class="count tnum">{{ visits.length }}</span></h2>
+      <h2 id="day-visits-title" class="section-title">기록 <span class="count tnum">{{ visits.length }}</span></h2>
       <ul v-if="visits.length" class="cell-list">
         <li v-for="visit in visits" :key="visit.id">
           <DayVisitRow :to="`/visits/${visit.id}`" :cover="visit.photos[0]?.thumbnailUrl ?? null" :title="visit.place?.name ?? null"
@@ -384,7 +385,7 @@ onBeforeUnmount(() => controller?.abort())
 .day-section > .text-error { margin: 0 2px 8px; }
 .moods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 .journal-fields, .mood-group { border: 0; padding: 0; margin: 0; min-width: 0; }
-.mood-group { margin: 20px 0 0; }
+.mood-group { margin: 0; }
 .mood-group legend { padding: 0; margin-bottom: 8px; }
 /* Same label style as the 제목·내용 fields below. */
 .journal-label { color: var(--text-2); font-size: 14px; font-weight: 600; }

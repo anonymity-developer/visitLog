@@ -9,7 +9,7 @@ const folder = moduleRef<number | null>(null)
 </script>
 
 <script setup lang="ts">
-import { useDebounceFn } from '@vueuse/core'
+import { onClickOutside, useDebounceFn } from '@vueuse/core'
 import { ChevronDown, ChevronRight, Heart, List, Search, Settings2, Star, X, LocateFixed, Map as MapIcon, MapPinOff } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -53,6 +53,10 @@ const base = computed(() => {
     : savedSummaries.value.filter((summary) => listIdsByPlace.value.get(summary.place.id)?.includes(folder.value!))
 })
 const categories = computed(() => categoryCounts(base.value))
+const sortOpen = ref(false)
+const sortBox = ref<HTMLElement | null>(null)
+onClickOutside(sortBox, () => { sortOpen.value = false })
+const sortLabel = computed(() => PLACE_SORTS.find((option) => option.value === sort.value)?.label ?? '')
 const sorted = computed(() => sortPlaces(base.value, sort.value)
   .filter((summary) => category.value === null || summary.category.label === category.value))
 const regions = computed(() => groupByRegion(sorted.value))
@@ -404,13 +408,15 @@ onBeforeUnmount(() => {
           </template>
           <template v-else>찜한 장소 <strong>{{ base.length }}</strong>곳</template>
         </p>
-        <label class="sort-select">
-          <span class="sr-only">정렬</span>
-          <select v-model="sort">
-            <option v-for="option in PLACE_SORTS" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-          <ChevronDown :size="14" aria-hidden="true" />
-        </label>
+        <div ref="sortBox" class="sort-select" @keydown.esc="sortOpen = false">
+          <button type="button" class="sort-button" aria-haspopup="listbox" :aria-expanded="sortOpen" @click="sortOpen = !sortOpen">
+            <span class="sr-only">정렬: </span>{{ sortLabel }}<ChevronDown :size="14" aria-hidden="true" />
+          </button>
+          <div v-if="sortOpen" class="pop-menu sort-menu" role="listbox" aria-label="정렬">
+            <button v-for="option in PLACE_SORTS" :key="option.value" type="button" role="option" class="pop-option"
+              :aria-selected="sort === option.value" @click="sort = option.value; sortOpen = false">{{ option.label }}</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -610,9 +616,11 @@ onBeforeUnmount(() => {
 .place-card.is-compact + .card-save { top: 50%; transform: translateY(-50%); box-shadow: none; background: var(--fill); }
 .place-address { margin: 6px 0 0; color: var(--text-3); font-size: 13px; }
 .places-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.sort-select { position: relative; display: inline-flex; align-items: center; gap: 2px; color: var(--text-2); font-size: 13px; font-weight: 600; }
-.sort-select select { min-height: 32px; padding: 0 18px 0 6px; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; appearance: none; cursor: pointer; }
-.sort-select svg { position: absolute; right: 0; pointer-events: none; }
+.sort-select { position: relative; }
+.sort-button { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 0 0 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sort-button svg { color: var(--text-3); transition: transform .15s; }
+.sort-button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sort-menu { right: 0; min-width: 140px; }
 .chip-count { color: var(--text-3); font-weight: 500; }
 .chip[aria-pressed="true"] .chip-count { color: rgba(255, 255, 255, .7); }
 .region-count { margin-left: 4px; color: var(--text-3); font-size: 14px; font-weight: 500; }

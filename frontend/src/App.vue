@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { useWindowScroll } from '@vueuse/core'
 import { CalendarDays, ChevronLeft, House, MapPinned, Plus, Search, UserRound } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AppToast from './components/ui/AppToast.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
+import CreateSheet from './components/CreateSheet.vue'
 import { useCurrentUser } from './composables/useCurrentUser'
-import { useDaysCalendar } from './composables/useDaysCalendar'
 
 const { userId, users, setUser } = useCurrentUser()
 const route = useRoute()
@@ -18,7 +18,7 @@ const isTab = computed(() => TAB_ROUTES.includes(String(route.name)))
 const isMap = computed(() => route.name === 'places' && route.query.view === 'map')
 /** Search sits in the app bar of the Places and Days tabs; Home has its own search field. */
 const showSearch = computed(() => route.name === 'places' || route.name === 'days')
-const daysCalendar = useDaysCalendar()
+const creating = ref(false)
 const userLabel = computed(() => users.find((user) => user.id === userId.value)?.label ?? '')
 
 function onUserChange(event: Event) {
@@ -45,10 +45,6 @@ function goBack() {
         <p class="appbar-title">{{ route.meta.title }}</p>
       </template>
       <div class="appbar-actions">
-        <button v-if="route.name === 'days'" type="button" class="appbar-icon press" aria-label="날짜로 가기" title="날짜로 가기"
-          aria-haspopup="dialog" @click="daysCalendar = true">
-          <CalendarDays :size="21" aria-hidden="true" />
-        </button>
         <RouterLink v-if="showSearch" to="/search" class="appbar-icon press" aria-label="검색" title="검색">
           <Search :size="21" aria-hidden="true" />
         </RouterLink>
@@ -78,11 +74,13 @@ function goBack() {
       <RouterLink to="/days" class="tab" active-class="is-active" aria-label="하루" :class="{ 'is-active': route.name === 'journals' || route.name === 'day' }">
         <CalendarDays :size="24" aria-hidden="true" />Days
       </RouterLink>
-      <RouterLink to="/upload" class="tab tab-upload" active-class="is-active" aria-label="기록 남기기">
+      <button type="button" class="tab tab-upload" :class="{ 'is-active': route.name === 'upload' }" aria-label="기록 남기기"
+        aria-haspopup="dialog" @click="creating = true">
         <span class="tab-icon"><Plus :size="20" stroke-width="2.6" aria-hidden="true" /></span>Upload
-      </RouterLink>
+      </button>
     </nav>
 
+    <CreateSheet v-model:open="creating" />
     <AppToast />
     <ConfirmDialog />
   </div>
