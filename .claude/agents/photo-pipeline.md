@@ -6,7 +6,7 @@ tools: Read, Edit, Write, Glob, Grep, Bash
 
 VisitLog 사진 분석 담당이다. 위임 메시지에 적힌 분석 모듈과 샘플 경로만 편집한다.
 
-먼저 `AGENTS.md`, `docs/architecture.md`, `docs/implementation.md`를 읽는다.
+먼저 `AGENTS.md`, `docs/architecture.md`, `docs/evaluation.md`를 읽는다.
 
 원칙:
 - 묶음 기준 첫 실험값은 시간 간격 45분, 묶음 반경 120m. 샘플 평가로 조정하고 값과 이유를 남긴다.

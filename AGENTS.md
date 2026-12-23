@@ -1,6 +1,6 @@
 # VisitLog 작업 지침
 
-작업 시작 전에 [codex.md](codex.md)의 작업 순서와 위임 규칙을 따른다. 요구사항은 [기획 개요](docs/product.md), 계약은 [데이터·API](docs/data-api.md), 개발 범위는 [구현 계획](docs/implementation.md)에서 확인한다.
+작업 시작 전에 [codex.md](codex.md)의 작업 순서와 위임 규칙을 따른다. 요구사항은 [기획 개요](docs/product.md), 계약은 [데이터·API](docs/data-api.md), AI 설계는 [AI 활용](docs/ai.md), 검증 시나리오는 [평가 기준](docs/evaluation.md)에서 확인한다.
 
 - 기본 스택은 Java 21, Spring Boot, Vue 3, MySQL, Docker Compose다.
 - 사진 분석 결과는 방문 초안이다. 사용자가 확정한 값은 재분석으로 덮어쓰지 않는다.
