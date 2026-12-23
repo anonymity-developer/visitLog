@@ -40,8 +40,9 @@ function save() {
 </script>
 
 <template>
+  <section class="visit-edit">
+  <h2 :id="fieldId('form-title')" class="section-title">기록 수정</h2>
   <form class="panel" :aria-labelledby="fieldId('form-title')" :aria-busy="busy" @submit.prevent="save">
-    <h2 :id="fieldId('form-title')" class="panel-title">기록 수정</h2>
     <div class="form-grid">
       <label class="field" :for="fieldId('date')">
         <span>날짜 <em class="optional">필수</em></span>
@@ -89,4 +90,10 @@ function save() {
       <button type="submit" class="button button-primary" :disabled="!dirty || busy || !form.localDate">{{ saving ? '저장 중…' : '수정' }}</button>
     </div>
   </form>
+  </section>
 </template>
+
+<style scoped>
+/* The title sits outside the card, so the first row starts at the top. */
+.form-grid:first-child .field { margin-top: 0; }
+</style>

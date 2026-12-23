@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, ImagePlus, Loader2, MapPin, Sparkles } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ImagePlus, Loader2, MapPin, Search, Sparkles } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
@@ -9,7 +9,7 @@ import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitCalendar from '../components/VisitCalendar.vue'
 import StarScore from '../components/ui/StarScore.vue'
-import { formatShortDate, toIsoDate, useDateFilter } from '../composables/useDateFilter'
+import { formatShortDate, toIsoDate } from '../composables/dateFormat'
 import { useAutoRail } from '../composables/useAutoRail'
 import { useRecentBatches } from '../composables/useRecentBatches'
 import type { MapPin as PlacePin, UploadBatch, Visit } from '../types/api'
@@ -24,7 +24,6 @@ interface RecentVisit {
 }
 
 const router = useRouter()
-const filter = useDateFilter()
 const visits = ref<RecentVisit[]>([])
 const pins = ref<PlacePin[]>([])
 const status = ref<'loading' | 'ready' | 'error'>('loading')
@@ -75,10 +74,9 @@ const photoRail = ref<HTMLElement | null>(null)
 const rail = useAutoRail(photoRail)
 const isAnalyzing = computed(() => pending.value && ['QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(pending.value.status))
 
-/** A calendar day opens the timeline narrowed to that day (the filter is shared with the map). */
+/** A calendar day opens that day's page (its journal and visits), the same page Days links to. */
 function openDay(date: string) {
-  filter.setDay(date)
-  void router.push('/timeline')
+  void router.push({ name: 'day', params: { localDate: date } })
 }
 
 async function loadVisits() {
@@ -125,6 +123,10 @@ onBeforeUnmount(() => {
 <template>
   <!-- The tab bar names the screen, so the title is for screen readers only. -->
   <h1 class="sr-only">기록장</h1>
+
+  <RouterLink to="/search" class="search-entry home-search press">
+    <Search :size="18" aria-hidden="true" /> 장소, 음식, 메모, 일기로 찾기
+  </RouterLink>
 
   <!-- Monthly summary -->
   <section aria-labelledby="summary-title">
@@ -239,6 +241,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.home-search { margin: 4px 0 16px; }
 /* Sits right under the page title, like the first block of the other tabs. */
 .section-head.is-first { margin-top: 12px; }
 .summary { padding: 24px 20px 20px; }

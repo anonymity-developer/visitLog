@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { listJournals, moodFor, type Mood } from '../api/journals'
 import { listVisits } from '../api/visits'
-import { toIsoDate } from '../composables/useDateFilter'
+import { toIsoDate } from '../composables/dateFormat'
 
 /**
  * Month calendar: a blue ring marks days with visits, and a journal's mood emoji on a tinted cell marks
@@ -14,6 +14,8 @@ import { toIsoDate } from '../composables/useDateFilter'
 const props = defineProps<{
   /** Highlighted day (YYYY-MM-DD), if any. */
   selected?: string | null
+  /** Hide the "today's mood" card below the month (e.g. inside a date picker sheet). */
+  hideToday?: boolean
 }>()
 
 const emit = defineEmits<{ select: [date: string] }>()
@@ -58,16 +60,7 @@ watch(page, loadMarks, { immediate: true, deep: true })
 void loadToday()
 onBeforeUnmount(() => controller?.abort())
 
-function toDate(iso: string) {
-  const [y, m, d] = iso.split('-').map(Number)
-  return new Date(y, m - 1, d)
-}
-
-const attributes = computed(() => {
-  const list: object[] = []
-  if (props.selected) list.push({ key: 'selected', highlight: { color: 'blue', fillMode: 'outline' }, dates: toDate(props.selected) })
-  return list
-})
+// The selected day is drawn on the cell itself (is-selected), so it never stacks on the visit ring.
 
 function moodOn(date: string) {
   return moodFor(moods.value.get(date) ?? null) ?? null
@@ -91,7 +84,6 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       color="blue"
       expanded
       borderless
-      :attributes="attributes"
       :initial-page="page"
       :masks="{ title: 'YYYY년 MMMM' }"
       @dayclick="(day: { id: string }) => emit('select', day.id)"
@@ -100,7 +92,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       <template #day-content="{ day, dayProps, dayEvents }">
         <span
           v-bind="dayProps"
-          :class="['mood-cell', { 'has-mood': moodOn(day.id), 'has-visit': visitDays.has(day.id), 'is-today-cell': day.id === today }]"
+          :class="['mood-cell', { 'has-mood': moodOn(day.id), 'has-visit': visitDays.has(day.id), 'is-today-cell': day.id === today, 'is-selected': day.id === selected }]"
           :style="moodOn(day.id) ? { background: moodOn(day.id)!.tint } : undefined"
           :aria-label="[dayProps['aria-label'], visitDays.has(day.id) ? '기록 있음' : '', moodOn(day.id) ? `기분 ${moodOn(day.id)!.label}` : ''].filter(Boolean).join(', ')"
           v-on="dayEvents"
@@ -111,7 +103,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       </template>
     </Calendar>
 
-    <RouterLink :to="`/days/${today}`" class="today-mood press" :class="{ 'is-set': todayInfo }">
+    <RouterLink v-if="!hideToday" :to="todayMood.hasJournal ? `/days/${today}` : `/days/${today}?write=1`" class="today-mood press" :class="{ 'is-set': todayInfo }">
       <span class="today-mood-icon" :style="todayInfo ? { background: todayInfo.tint } : undefined" aria-hidden="true">
         {{ todayInfo?.icon ?? '🙂' }}
       </span>
@@ -145,6 +137,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
 }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-mood) { font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-visit) { box-shadow: inset 0 0 0 2px var(--primary); font-weight: 700; }
+.mood-wrap :deep(.vc-day-content.mood-cell.is-selected) { box-shadow: inset 0 0 0 2.5px var(--text); font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.is-today-cell .mood-num) { color: var(--primary); font-weight: 700; }
 .mood-wrap :deep(.vc-day.is-not-in-month .mood-cell) { opacity: 0; }
 .mood-emoji { min-height: 20px; font-size: 17px; line-height: 20px; }

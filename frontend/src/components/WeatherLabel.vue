@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import type { VisitWeather } from '../composables/useVisitWeather'
 
-const props = defineProps<{ weather: VisitWeather; full?: boolean; region?: string | null }>()
+/** `compact`: icon, optional region and rounded temperatures only, for a one-line header. */
+const props = defineProps<{ weather: VisitWeather; full?: boolean; compact?: boolean; region?: string | null }>()
 const sky = computed(() => {
   const code = props.weather.code
   if (code === 0) return ['☀', '맑음']
@@ -16,7 +17,11 @@ const sky = computed(() => {
 </script>
 
 <template>
-  <span class="weather-summary">
+  <span v-if="compact" class="weather-summary" :title="`${region ? region + ' ' : ''}${sky[1]} ${weather.lowC}° / ${weather.highC}°`">
+    <template v-if="region">{{ region }}&nbsp;</template><span aria-hidden="true">{{ sky[0] }}</span><span class="sr-only">{{ sky[1] }}</span>
+    {{ Math.round(weather.lowC) }}° / {{ Math.round(weather.highC) }}°
+  </span>
+  <span v-else class="weather-summary">
     <span aria-hidden="true">{{ sky[0] }}</span> {{ sky[1] }} · {{ weather.lowC }}° / {{ weather.highC }}°
     <template v-if="full">
       <span v-if="region"> · {{ region }} 일대</span> ·

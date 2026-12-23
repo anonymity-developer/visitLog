@@ -16,6 +16,9 @@ export function getAiCapabilities(): Promise<AiCapabilities> {
 export const interpretSearch = (q: string, signal?: AbortSignal) =>
   apiRequest<SearchInterpretation>('GET', '/search/interpret', { query: { q }, signal })
 
-/** Draft only; the server does not save it. */
-export const draftJournal = (localDate: string, signal?: AbortSignal) =>
-  apiRequest<JournalDraft>('POST', `/journals/${localDate}/draft`, { signal })
+/** Draft only; the server does not save it. `mood` is the form's pick; `keywords` are needed on a day without visits. */
+export const draftJournal = (localDate: string, hints: { mood?: string | null; keywords?: string }, signal?: AbortSignal) =>
+  apiRequest<JournalDraft>('POST', `/journals/${localDate}/draft`, {
+    json: { mood: hints.mood || null, keywords: hints.keywords?.trim() || null },
+    signal,
+  })

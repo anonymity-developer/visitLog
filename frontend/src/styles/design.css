@@ -180,6 +180,18 @@ time {
   margin-left: auto;
 }
 
+.appbar-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .user-pill {
   position: relative;
   display: inline-flex;
@@ -254,6 +266,8 @@ time {
   transition: color 0.15s, transform 0.12s;
 }
 
+button.tab { border: 0; background: none; font-family: inherit; cursor: pointer; }
+
 .tab:active {
   transform: scale(0.94);
 }
@@ -282,8 +296,7 @@ time {
   margin: 8px 0 20px;
 }
 
-.page-head h1,
-.screen-title {
+.page-head h1 {
   margin: 0;
   color: var(--text);
   font-size: 26px;
@@ -300,55 +313,7 @@ time {
   line-height: 1.55;
 }
 
-.page-head .crumb {
-  margin: 0 0 4px;
-  font-size: 14px;
-  color: var(--text-3);
-}
-
-/*
- * Tab list pages (timeline, journal) share one top: the date chips first, then a row with the
- * page's main action and the order toggle on the left and a round search button on the right
- * (SearchBar). In search mode the row turns into a search field. No big title; the tab bar names the page.
- */
-.date-filter.list-filter {
-  margin: 12px 0 8px;
-}
-
-.list-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 8px;
-}
-
-.list-toolbar-start {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.icon-button-round {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--text-2);
-  cursor: pointer;
-  transition: transform 0.12s ease, background-color 0.15s ease;
-}
-
-.icon-button-round:active {
-  transform: scale(0.94);
-  background: var(--fill-strong);
-}
+/* The search field of the search screen. */
 
 .search-field {
   position: relative;
@@ -393,23 +358,6 @@ time {
   cursor: pointer;
 }
 
-.list-toolbar .search-cancel {
-  flex: none;
-  padding: 8px 4px;
-  color: var(--text-2);
-}
-
-.search-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  margin: 0 2px 10px;
-  color: var(--text-3);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
 .section-head {
   display: flex;
   align-items: baseline;
@@ -423,13 +371,6 @@ time {
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-
-.section-more {
-  color: var(--text-3);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
 }
 
 /* ------------------------------------------------------------------ surfaces */
@@ -511,16 +452,6 @@ time {
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.cell-side {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-2);
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .cell-chevron {
@@ -641,13 +572,6 @@ time {
   font-weight: 700;
 }
 
-.bottom-cta {
-  position: sticky;
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 12px);
-  z-index: 5;
-  margin-top: 20px;
-}
-
 .link-button {
   padding: 6px 2px;
   border: 0;
@@ -723,10 +647,6 @@ textarea:disabled {
   color: var(--text-2);
   font-size: 14px;
   font-weight: 600;
-}
-
-.field-inline {
-  margin-top: 0;
 }
 
 .optional {
@@ -895,13 +815,6 @@ textarea:disabled {
   border-top-color: var(--primary);
 }
 
-.skeleton {
-  border-radius: 12px;
-  background: linear-gradient(90deg, var(--fill) 0%, var(--fill-strong) 50%, var(--fill) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.3s ease-in-out infinite;
-}
-
 @keyframes shimmer {
   from {
     background-position: 100% 0;
@@ -909,13 +822,6 @@ textarea:disabled {
   to {
     background-position: -100% 0;
   }
-}
-
-.health {
-  height: 34px;
-  padding: 0 10px;
-  border: 0;
-  background: var(--card);
 }
 
 /* ------------------------------------------------------------------ thumbnails */
@@ -1219,23 +1125,6 @@ textarea:disabled {
   background: var(--primary);
 }
 
-.selection-bar {
-  border: 0;
-  border-radius: 18px;
-  background: var(--text);
-  color: #fff;
-  box-shadow: var(--shadow-float);
-}
-
-.selection-bar .button {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-}
-
-.selection-bar .button-primary {
-  background: var(--primary);
-}
-
 .draft-card {
   border: 0;
   border-radius: var(--r-card);
@@ -1296,12 +1185,6 @@ textarea:disabled {
   font-weight: 600;
 }
 
-.place-form {
-  border: 0;
-  border-radius: 16px;
-  background: var(--fill);
-}
-
 .mini-map {
   height: 220px;
   border: 0;
@@ -1343,32 +1226,6 @@ textarea:disabled {
   background: var(--dim);
 }
 
-.visit-list {
-  border-radius: var(--r-card);
-  background: var(--card);
-  overflow: hidden;
-}
-
-.visit-card {
-  border: 0;
-  border-radius: 0;
-  background: var(--card);
-}
-
-.visit-card:hover {
-  background: var(--fill);
-}
-
-.visit-place {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.visit-time {
-  color: var(--text-3);
-  font-size: 14px;
-}
-
 .notice.image-analysis-choice {
   background: var(--card);
   color: var(--text-2);
@@ -1383,33 +1240,79 @@ textarea:disabled {
   border-radius: 8px;
 }
 
-.crumb a {
-  color: var(--text-3);
-  text-decoration: none;
-}
-
 /* Controls placed on the page background (outside a card) need the card color to stay visible. */
 .page-head :is(input, select, textarea),
 .page-head .button:not(.button-primary) {
   background-color: var(--card);
 }
 
-/* Shared editor layout: journal, visit edit and draft forms. Secondary actions
-   on the left, the primary one widest on the right. */
-.form-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.form-head .panel-title { margin: 0; }
-/* Sticky group heading: timeline days and journal months share it. */
+/* Sticky group heading: the dates of the Days feed. */
 .group-header { position: sticky; top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px)); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 2px 10px; background: var(--bg); }
 .group-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
 
-/* Diary card: the timeline's day card and the journal list share it. */
-.diary-card { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
-.diary-card-mood { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 16px; background: var(--fill); font-size: 22px; }
-.diary-card-body { display: -webkit-box; margin-top: 2px; overflow: hidden; color: var(--text-2); font-size: 14px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.diary-card > .button { flex: none; }
-
+/* Shared editor layout: journal, visit edit and draft forms. Secondary actions
+   on the left, the primary one widest on the right. */
 .form-actions { display: flex; gap: 8px; margin-top: 24px; }
 .form-actions .button { flex: 1 1 0; min-width: 0; }
 
-.form-head-actions { display: flex; gap: 6px; }
 .visit-no-map { display: block; margin-top: 2px; font-weight: 400; }
+
+/* Section title inside a page (내 리뷰, 그날 기록, 일기, 검색 결과 묶음): one style everywhere. */
+.section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 2px 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* A section title with its actions (수정·삭제) on the right. Not .section-head: that is Home's bigger heading. */
+.section-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
+.section-bar .section-title { margin: 0; }
+.section-bar-actions { display: flex; flex: none; gap: 6px; }
+
+.section-title .count {
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+/* Empty state inside a section: one grey line, an optional small button on the right. */
+.section-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 18px;
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+/* A field-looking button that opens the search screen (Home, Days). */
+.search-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text-3);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+/* ------------------------------------------------------------------ popup menu (year, month, sort) */
+
+.pop-menu {
+  position: absolute; top: calc(100% + 6px); z-index: 20; padding: 6px; border-radius: 16px; background: var(--card);
+  box-shadow: 0 12px 32px rgba(2, 32, 71, 0.16);
+}
+.pop-option {
+  display: block; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px; background: none;
+  color: var(--text); font: inherit; font-size: 15px; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.pop-option[aria-selected="true"] { background: var(--primary-soft); color: var(--primary); font-weight: 700; }

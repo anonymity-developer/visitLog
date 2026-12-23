@@ -44,13 +44,20 @@ class DayJournalController {
                                  @RequestParam(name = "cursor", required = false) String cursor,
                                  @RequestParam(name = "from", required = false) String from,
                                  @RequestParam(name = "to", required = false) String to,
-                                 @RequestParam(name = "q", required = false) String q) {
-        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to, q);
+                                 @RequestParam(name = "q", required = false) String q,
+                                 @RequestParam(name = "ai", defaultValue = "false") boolean ai) {
+        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to, q, ai);
+    }
+
+    /** Optional hints from the open form: the mood picked so far and a few words the user typed. */
+    record DraftRequest(String mood, String keywords) {
     }
 
     @PostMapping("/{date}/draft")
-    JournalDraftService.Draft draft(CurrentUser user, @PathVariable String date) {
-        return drafts.draft(user.id(), journals.parseDay(date));
+    JournalDraftService.Draft draft(CurrentUser user, @PathVariable String date,
+                                    @RequestBody(required = false) DraftRequest request) {
+        DraftRequest hints = request == null ? new DraftRequest(null, null) : request;
+        return drafts.draft(user.id(), journals.parseDay(date), hints.mood(), hints.keywords());
     }
 
     @GetMapping("/{date}")

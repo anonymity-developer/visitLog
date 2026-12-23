@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatLocalDate } from '../composables/useDateFilter'
+import { formatLocalDate } from '../composables/dateFormat'
 import type { DraftGrouping, Photo } from '../types/api'
 
 const props = defineProps<{

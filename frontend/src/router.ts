@@ -21,6 +21,7 @@ export const router = createRouter({
       props: (route) => ({ batchId: Number(route.params.batchId) }),
       meta: { title: '기록 초안' },
     },
+    { path: '/search', name: 'search', component: () => import('./views/SearchView.vue'), meta: { title: '검색' } },
     { path: '/places', name: 'places', component: () => import('./views/PlacesView.vue'), meta: { title: 'Places' } },
     {
       path: '/places/:placeId(\\d+)',
@@ -29,17 +30,17 @@ export const router = createRouter({
       props: (route) => ({ placeId: Number(route.params.placeId) }),
       meta: { title: '장소' },
     },
-    // The Days feed replaces the timeline in the next step; until then /days shows it.
-    { path: '/days', name: 'days', component: () => import('./views/TimelineView.vue'), meta: { title: 'Days' } },
+    // Days (dates with visits or a journal) replaced the timeline and the journal list; old links still land there.
+    { path: '/days', name: 'days', component: () => import('./views/DaysView.vue'), meta: { title: 'Days' } },
     { path: '/timeline', redirect: '/days' },
-    { path: '/journal', name: 'journals', component: () => import('./views/JournalListView.vue'), meta: { title: '일기' } },
-    { path: '/journal/write', redirect: () => ({ name: 'day', params: { localDate: todayInKorea() } }) },
+    { path: '/journal', redirect: '/days' },
+    { path: '/journal/write', redirect: () => ({ name: 'day', params: { localDate: todayInKorea() }, query: { write: '1' } }) },
     {
       path: '/days/:localDate(\\d{4}-\\d{2}-\\d{2})',
       name: 'day',
       component: () => import('./views/DayView.vue'),
       props: true,
-      meta: { title: '하루 일기' },
+      meta: { title: '하루' },
     },
     { path: '/map', redirect: { path: '/places', query: { view: 'map' } } },
     {

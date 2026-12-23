@@ -14,7 +14,7 @@ import PhotoThumb from '../components/PhotoThumb.vue'
 import StateMessage from '../components/StateMessage.vue'
 import VisitEditForm from '../components/VisitEditForm.vue'
 import StarScore from '../components/ui/StarScore.vue'
-import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
+import { formatLocalDate, formatLocalTime } from '../composables/dateFormat'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useToast } from '../composables/useToast'
 import type { Place, Visit } from '../types/api'
@@ -167,9 +167,10 @@ async function remove() {
   busy.value = 'delete'
   deleteError.value = ''
   try {
+    const day = visit.value.localDate
     await deleteVisit(visit.value.id, visit.value.version)
-    // The user may have moved on while the request was running; do not pull them back.
-    if (!unmounted) await router.replace('/timeline')
+    // Back to the visit's day (its journal and other visits); the user may have moved on meanwhile.
+    if (!unmounted) await router.replace(day ? { name: 'day', params: { localDate: day } } : '/days')
   } catch (error) {
     if (isApiError(error, 'VERSION_CONFLICT')) {
       confirmingDelete.value = false
@@ -202,7 +203,7 @@ onBeforeUnmount(() => (unmounted = true))
     title="기록을 찾을 수 없어요"
     description="삭제됐거나 다른 사용자의 기록일 수 있어요."
   >
-    <RouterLink to="/timeline" class="button">타임라인으로</RouterLink>
+    <RouterLink to="/days" class="button">Days로 가기</RouterLink>
   </StateMessage>
   <StateMessage v-else-if="state === 'error'" kind="error" title="기록을 불러오지 못했어요" :description="loadError" @retry="load" />
 
@@ -239,14 +240,15 @@ onBeforeUnmount(() => (unmounted = true))
       />
     </template>
 
-    <section v-else class="panel">
-      <div class="form-head">
-        <h2 class="panel-title">기록 내용</h2>
-        <div class="form-head-actions">
+    <section v-else class="visit-section" aria-labelledby="visit-record-title">
+      <div class="section-bar">
+        <h2 id="visit-record-title" class="section-title">기록</h2>
+        <div class="section-bar-actions">
           <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
           <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
         </div>
       </div>
+      <div class="panel">
       <dl v-if="visit.companion || visit.note || visit.rating || visit.place" class="draft-summary">
         <div v-if="visit.companion">
           <dt>동행인</dt>
@@ -270,12 +272,15 @@ onBeforeUnmount(() => (unmounted = true))
       </dl>
       <p v-else class="muted">아직 남긴 소감이나 별점이 없어요.</p>
       <ExternalRating v-if="visit.place" :place="visit.place" />
+      </div>
     </section>
 
-    <section class="panel">
-      <h2 class="panel-title">사진 {{ visit.photos.length }}장</h2>
-      <div class="thumb-grid thumb-grid-lg">
-        <PhotoThumb v-for="photo in visit.photos" :key="photo.id" :url="photo.thumbnailUrl" :alt="photo.fileName" size="lg" />
+    <section class="visit-section" aria-labelledby="visit-photos-title">
+      <h2 id="visit-photos-title" class="section-title">사진 <span class="count tnum">{{ visit.photos.length }}</span></h2>
+      <div class="panel">
+        <div class="thumb-grid thumb-grid-lg">
+          <PhotoThumb v-for="photo in visit.photos" :key="photo.id" :url="photo.thumbnailUrl" :alt="photo.fileName" size="lg" />
+        </div>
       </div>
     </section>
 
@@ -297,6 +302,9 @@ onBeforeUnmount(() => (unmounted = true))
 </template>
 
 <style scoped>
+.visit-section { margin-bottom: 20px; }
+.visit-section > .panel { margin-bottom: 0; }
+.visit-section .draft-summary { margin-top: 0; }
 .place-link { display: inline-flex; align-items: center; gap: 2px; color: inherit; text-decoration: none; }
 .place-link svg { flex: none; color: var(--text-3); }
 .all-reviews { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-radius: var(--r-card); background: var(--card); color: var(--text); font-size: 16px; font-weight: 700; text-decoration: none; }
