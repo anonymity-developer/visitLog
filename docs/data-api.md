@@ -196,4 +196,12 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 - `GET /api/v1/analysis/capabilities`는 `{imageHints}`를 돌려준다. 켜져 있으면 신규 업로드 요청에서 `imageAnalysis=true`를 보낼 수 있다. 기본은 false다. 파일 배열과 이미지 분석 동의가 모두 같아야 기존 멱등 키에 대한 재전송이다. 기존 배치는 동의하지 않은 상태에서 시작한다.
 - 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
 - 분류가 저장되기 전에 연결된 카카오 장소는 워커가 1분마다 최대 10곳씩 장소 이름과 좌표로 카카오 키워드 검색을 다시 하고, 같은 장소 ID의 결과에서 분류와(비어 있으면) 주소를 채운다. 찾지 못한 장소는 빈 그룹 코드로 표시해 다시 검색하지 않는다. 카카오 REST 키가 없으면 건너뛰고, 제공처 오류가 나면 다음 실행에서 이어 간다. 로그에 장소 정보를 남기지 않는다.
+### 찜 폴더
+
+- `GET /api/v1/lists`는 내 폴더를 만든 순서로 `[{id, name, color, placeCount}]` 반환한다. `POST /api/v1/lists`에 `{name(1~30자), color}`를 보내 `201`로 만들고, `PATCH /api/v1/lists/{listId}`로 이름과 색을 바꾸고, `DELETE /api/v1/lists/{listId}`(`204`)로 지운다. 색은 `red|orange|yellow|green|blue|purple|pink|gray`이고 폴더는 사용자당 50개까지다. 폴더를 지워도 장소와 기록은 남는다.
+- `GET /api/v1/places/{placeId}`는 `{place: Place, listIds}`를 반환한다. 방문 기록이 없는 장소(찜만 한 장소)도 조회된다.
+- `PUT /api/v1/places/{placeId}/lists`에 `{listIds}`를 보내 그 장소가 들어 있는 폴더 목록을 통째로 바꾸고 `{place, listIds}`를 받는다. 빈 배열은 모든 폴더에서 뺀다. 같은 요청을 다시 보내도 결과가 같다. 폴더에 넣은 장소는 내 장소 목록에도 다시 보인다.
+- `GET /api/v1/lists/places`는 폴더에 하나 이상 들어 있는 내 장소를 최근에 넣은 순서로 `[{place, listIds, savedAt}]` 반환한다.
+- 안 가 본 장소는 지도 위치 검색 결과를 `POST /api/v1/places/import`로 내 장소로 만든 뒤 폴더에 넣는다. 내 것이 아닌 폴더나 장소는 `404`다.
+
 - `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다. 지도 화면은 `GET /visits/map`의 방문별 `rating`(내 별점)으로 장소별 평균을 보여 주고, 카카오에서 가져온 장소는 `place.providerUrl`로 카카오맵 장소 페이지를 연결한다. 지도 화면의 위치 검색은 `GET /places/search`(`mode=keyword|address`, `draftId` 없음)를 지도 이동에만 쓰고 장소를 저장하지 않는다.

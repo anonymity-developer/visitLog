@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, ExternalLink, MapPinOff, Users } from 'lucide-vue-next'
+import { ChevronRight, ExternalLink, Heart, MapPinOff, Plus, Users } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import ListOrderToggle from '../components/ListOrderToggle.vue'
 import { RouterLink } from 'vue-router'
-import { errorMessage } from '../api/client'
+import { errorMessage, isApiError } from '../api/client'
+import { colorHex, getPlaceDetail, listSavedLists, type SavedList } from '../api/lists'
+import SaveToListSheet from '../components/SaveToListSheet.vue'
 import { listVisits } from '../api/visits'
 import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
@@ -27,6 +29,16 @@ const controller = new AbortController()
 const weather = useVisitWeather(() => summary.value?.visits.map((visit) => visit.id) ?? [])
 const place = computed(() => summary.value?.place ?? null)
 const order = ref<'newest' | 'oldest'>('newest')
+const listIds = ref<number[]>([])
+const lists = ref<SavedList[]>([])
+const saving = ref(false)
+const savedLists = computed(() => lists.value.filter((list) => listIds.value.includes(list.id)))
+const saveColor = computed(() => savedLists.value[0] ? colorHex(savedLists.value[0].color) : undefined)
+
+async function onSaved(ids: number[]) {
+  listIds.value = ids
+  lists.value = await listSavedLists().catch(() => lists.value)
+}
 
 /** Dated visits, oldest first: the basis for "N번째 방문" and the visit flow. */
 const datedOldest = computed(() => (summary.value?.visits ?? []).filter((visit) => visit.localDate).sort((a, b) => compareVisitsNewest(b, a)))
@@ -56,17 +68,23 @@ function gapText(days: number): string {
 async function load() {
   state.value = 'loading'
   try {
-    const visits = await listVisits({ placeId: props.placeId }, controller.signal)
-    const first = visits.find((visit) => visit.place)?.place
-    if (!first) {
-      state.value = 'not-found'
-      return
-    }
-    summary.value = summarizePlace(first, visits, 0)
+    // The place itself answers even with no visits (a place only saved to a list).
+    const [detail, visits, folders] = await Promise.all([
+      getPlaceDetail(props.placeId, controller.signal),
+      listVisits({ placeId: props.placeId }, controller.signal),
+      listSavedLists(controller.signal),
+    ])
+    summary.value = summarizePlace(detail.place, visits, 0)
+    listIds.value = detail.listIds
+    lists.value = folders
     state.value = 'ready'
     await showMap()
   } catch (error) {
     if (controller.signal.aborted) return
+    if (isApiError(error, 'NOT_FOUND')) {
+      state.value = 'not-found'
+      return
+    }
     loadError.value = errorMessage(error)
     state.value = 'error'
   }
@@ -83,7 +101,7 @@ async function showMap() {
     return
   }
   map = created
-  map.setPins([{ position, count: current.visits.length, selected: true, label: current.place.name, onClick: () => undefined }])
+  map.setPins([{ position, count: current.visits.length, selected: !saveColor.value, label: current.place.name, onClick: () => undefined, color: saveColor.value }])
   map.setView(position, 16)
 }
 
@@ -97,8 +115,8 @@ onBeforeUnmount(() => {
 
 <template>
   <StateMessage v-if="state === 'loading'" kind="loading" title="장소를 불러오는 중이에요" />
-  <StateMessage v-else-if="state === 'not-found'" kind="empty" title="이 장소의 기록이 없어요"
-    description="기록이 삭제됐거나 다른 장소로 옮겨졌을 수 있어요.">
+  <StateMessage v-else-if="state === 'not-found'" kind="empty" title="장소를 찾을 수 없어요"
+    description="삭제됐거나 다른 사용자의 장소일 수 있어요.">
     <RouterLink to="/places" class="button">Places로</RouterLink>
   </StateMessage>
   <StateMessage v-else-if="state === 'error'" kind="error" title="장소를 불러오지 못했어요" :description="loadError" @retry="load" />
@@ -112,11 +130,29 @@ onBeforeUnmount(() => {
         {{ summary.category.label }}<template v-if="summary.category.detail"> · {{ summary.category.detail }}</template>
       </p>
       <p v-if="place.address" class="place-address">{{ place.address }}</p>
-      <a v-if="place.providerUrl" :href="place.providerUrl" target="_blank" rel="noopener noreferrer" class="button button-tonal button-block">
-        카카오맵에서 평점·리뷰 보기 <ExternalLink :size="16" aria-hidden="true" />
-      </a>
+      <p v-if="savedLists.length" class="saved-in">
+        <span v-for="list in savedLists" :key="list.id" class="saved-chip">
+          <span class="saved-dot" :style="{ background: colorHex(list.color) }" aria-hidden="true"></span>{{ list.name }}
+        </span>
+      </p>
+      <div class="place-actions">
+        <button type="button" class="button save-button" :class="{ 'is-saved': listIds.length }" :style="{ color: saveColor }"
+          @click="saving = true">
+          <Heart :size="18" :fill="listIds.length ? 'currentColor' : 'none'" aria-hidden="true" />
+          {{ listIds.length ? `찜 ${listIds.length}` : '찜하기' }}
+        </button>
+        <a v-if="place.providerUrl" :href="place.providerUrl" target="_blank" rel="noopener noreferrer" class="button button-tonal">
+          카카오맵 리뷰 <ExternalLink :size="16" aria-hidden="true" />
+        </a>
+      </div>
     </section>
 
+    <StateMessage v-if="summary.visits.length === 0" kind="empty" title="아직 다녀온 기록이 없어요"
+      description="다녀왔다면 사진을 올려 이곳의 첫 리뷰를 남겨 보세요.">
+      <RouterLink :to="{ path: '/upload', query: { placeId: place.id } }" class="button button-primary">다녀왔어요 · 기록 남기기</RouterLink>
+    </StateMessage>
+
+    <template v-else>
     <section class="visit-summary" aria-label="내 방문 요약">
       <dl class="visit-stats tnum">
         <div><dt>방문</dt><dd>{{ summary.visits.length }}<small>번</small></dd></div>
@@ -134,6 +170,9 @@ onBeforeUnmount(() => {
       <h2 class="feed-title">내 리뷰 <span class="tnum muted">{{ summary.visits.length }}</span></h2>
       <ListOrderToggle v-if="summary.visits.length > 1" v-model="order" aria-label="리뷰 정렬" />
     </div>
+    <RouterLink :to="{ path: '/upload', query: { placeId: place.id } }" class="again-link press">
+      <Plus :size="18" aria-hidden="true" /> 또 다녀왔어요 · 기록 남기기
+    </RouterLink>
     <ol class="visit-feed">
       <li v-for="visit in reviews" :key="visit.id" class="visit-entry">
         <header class="visit-entry-head">
@@ -162,6 +201,9 @@ onBeforeUnmount(() => {
         </RouterLink>
       </li>
     </ol>
+    </template>
+
+    <SaveToListSheet v-model:open="saving" :place-id="place.id" :place-name="place.name" :list-ids="listIds" @saved="onSaved" />
   </template>
 </template>
 
@@ -169,10 +211,17 @@ onBeforeUnmount(() => {
 .place-hero { display: grid; gap: 6px; margin-bottom: 24px; }
 .place-map { height: 180px; margin-bottom: 12px; overflow: hidden; border-radius: var(--r-card); background: var(--fill); }
 .place-map.is-empty { display: flex; align-items: center; justify-content: center; gap: 6px; height: 72px; color: var(--text-3); font-size: 14px; }
+.place-actions { display: flex; gap: 8px; margin-top: 10px; }
+.place-actions .button { flex: 1 1 0; min-width: 0; }
+.save-button { background: var(--card); }
+.save-button:not(.is-saved) { color: var(--text-2) !important; }
+.saved-in { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+.saved-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: var(--card); color: var(--text-2); font-size: 13px; font-weight: 600; }
+.saved-dot { width: 8px; height: 8px; border-radius: 50%; }
 .place-title { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
 .place-category { margin: 0; color: var(--text-2); font-size: 14px; font-weight: 600; }
 .place-address { margin: 0; color: var(--text-3); font-size: 14px; }
-.place-hero .button { margin-top: 8px; }
+
 
 .visit-summary { margin-bottom: 24px; padding: 18px; border-radius: var(--r-card); background: var(--card); }
 .visit-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
@@ -184,6 +233,7 @@ onBeforeUnmount(() => {
 .visit-stats dd.is-date { padding-top: 3px; font-size: 14px; white-space: nowrap; }
 .visit-gap { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--divider); color: var(--text-2); font-size: 14px; text-align: center; }
 
+.again-link { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 12px; padding: 14px; border: 1px dashed var(--fill-strong); border-radius: var(--r-card); color: var(--primary); font-size: 15px; font-weight: 700; text-decoration: none; }
 .feed-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; }
 .feed-head .feed-title { margin: 0; }
 .visit-entry-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

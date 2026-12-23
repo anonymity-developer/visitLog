@@ -1240,6 +1240,11 @@ textarea:disabled {
   background: var(--text);
 }
 
+.map-pin-body.is-selected.has-color {
+  transform: rotate(-45deg) scale(1.25);
+  box-shadow: 0 6px 16px rgba(2, 32, 71, 0.4);
+}
+
 .dialog {
   border: 0;
   border-radius: 24px;

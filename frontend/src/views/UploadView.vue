@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { X } from 'lucide-vue-next'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { getPlaceDetail } from '../api/lists'
 import { errorMessage, isApiError } from '../api/client'
 import { getAnalysisCapabilities, getUploadBatch, uploadPhotos } from '../api/uploads'
 import NoticeBar from '../components/NoticeBar.vue'
@@ -10,6 +12,7 @@ import { newIdempotencyKey } from '../composables/idempotency'
 import { useCurrentUser } from '../composables/useCurrentUser'
 import { useRecentBatches } from '../composables/useRecentBatches'
 import { useToast } from '../composables/useToast'
+import { rememberBatchPlace, type PlannedPlace } from '../composables/visitPlan'
 import type { RejectedFile, UploadBatch } from '../types/api'
 import type { Notice, UploadOutcome } from '../types/ui'
 
@@ -33,6 +36,22 @@ let pollingTimer: number | undefined
 const requests = new AbortController()
 const loadingBatches = new Set<number>()
 const { userId } = useCurrentUser()
+const route = useRoute()
+const router = useRouter()
+
+// Opened from a place page ("다녀왔어요"): the drafts screen will offer this place.
+const plannedPlace = ref<PlannedPlace | null>(null)
+const plannedId = Number(route.query.placeId)
+if (Number.isInteger(plannedId) && plannedId > 0) {
+  getPlaceDetail(plannedId, requests.signal)
+    .then(({ place }) => { plannedPlace.value = { id: place.id, name: place.name } })
+    .catch(() => undefined)
+}
+
+function dropPlannedPlace() {
+  plannedPlace.value = null
+  void router.replace({ query: {} })
+}
 
 const { batches: recentBatches, remember, forget } = useRecentBatches()
 const batchInfo = ref<Record<number, UploadBatch | 'missing' | 'error'>>({})
@@ -118,6 +137,7 @@ async function upload() {
     if (requests.signal.aborted || userId.value !== uploadUserId) return
     outcome.value = { batchId: data.batchId, replayed: status === 200, accepted: data.accepted, rejected: data.rejected }
     remember({ batchId: data.batchId, acceptedCount: data.accepted.length, rejectedCount: data.rejected.length })
+    if (plannedPlace.value) rememberBatchPlace(data.batchId, plannedPlace.value)
     void loadBatchInfo(data.batchId)
     clearSelection()
   } catch (error) {
@@ -207,6 +227,14 @@ onBeforeUnmount(() => {
     <h1 class="sr-only">기록 남기기</h1>
     <p>사진을 한 번에 올리면 촬영 시각과 위치로 기록 초안을 나눠 드려요.</p>
   </section>
+
+  <div v-if="plannedPlace" class="planned-place" role="status">
+    <span>
+      <strong>{{ plannedPlace.name }}</strong> 기록 남기기
+      <small>사진을 올리면 초안에서 이 장소로 바로 지정할 수 있어요.</small>
+    </span>
+    <button type="button" class="icon-close" aria-label="장소 지정 안 하기" @click="dropPlannedPlace"><X :size="18" aria-hidden="true" /></button>
+  </div>
 
   <section class="panel" aria-labelledby="upload-title">
     <h2 id="upload-title" class="panel-title">사진 선택</h2>
@@ -316,3 +344,9 @@ onBeforeUnmount(() => {
     </ul>
   </section>
 </template>
+
+<style scoped>
+.planned-place { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border-radius: 16px; background: var(--primary-soft); color: var(--primary); font-size: 15px; }
+.planned-place small { display: block; margin-top: 2px; color: var(--text-2); font-size: 13px; }
+.icon-close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .7); color: var(--text-2); cursor: pointer; }
+</style>

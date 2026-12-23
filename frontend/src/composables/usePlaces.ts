@@ -108,20 +108,18 @@ const KAKAO_GROUPS: Record<string, string> = {
 export const UNCATEGORIZED = '분류 없음'
 
 export interface PlaceCategory {
-  /** Filter chip label: Kakao's group name, else the first step of its category path. */
+  /** Filter chip label: the first step of Kakao's category path, so the chips stay few (음식점, 여행, …). */
   label: string
-  /** The next step under the label, e.g. 한식 under 음식점; null when there is none. */
+  /** The next step under the label, e.g. 카페 under 음식점; null when there is none. */
   detail: string | null
 }
 
 export function placeCategory(place: Place): PlaceCategory {
   // Kakao writes some steps as "교육,학문"; show them as "교육·학문".
   const path = (place.categoryName ?? '').split('>').map((part) => part.trim().replace(/\s*,\s*/g, '·')).filter(Boolean)
-  const group = place.categoryCode ? KAKAO_GROUPS[place.categoryCode] : undefined
-  const label = group ?? path[0] ?? UNCATEGORIZED
-  const index = path.indexOf(label)
-  const detail = index >= 0 ? path[index + 1] ?? null : group ? path[path.length - 1] ?? null : path[1] ?? null
-  return { label, detail: detail && detail !== label ? detail : null }
+  // The group code is only a fallback: it splits 카페 out of 음식점 and is missing for many places.
+  const label = path[0] ?? (place.categoryCode ? KAKAO_GROUPS[place.categoryCode] : undefined) ?? UNCATEGORIZED
+  return { label, detail: path[1] ?? null }
 }
 
 export const UNKNOWN_REGION = '지역 미정'
