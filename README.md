@@ -1,19 +1,51 @@
 # VisitLog | 방문첩
 
-여행이나 일상에서 찍은 사진을 한꺼번에 올리면, 촬영 시각과 위치, 사진 속 글자를 바탕으로 장소별 방문 기록을 제안합니다. 사용자가 장소와 날짜를 확인하고 저장하면, 같은 기록을 지도나 날짜별 타임라인에서 다시 볼 수 있습니다.
+**사진으로 "어디에 갔는지"와 "그날 어땠는지"를 편하게 남기고 다시 꺼내 보는 개인 기록장.**
 
-예를 들어 부산 여행 사진을 올리면 첫날의 식당과 카페, 둘째 날의 시장과 전시를 각각 묶어 보여줍니다. 같은 카페에 두 번 갔다면 지도에서는 한 장소로, 타임라인에서는 서로 다른 방문으로 표시합니다.
+사진을 올리면 촬영 시각과 위치로 기록 초안을 만들어 주고, 사용자는 카카오 장소 검색으로 장소를 골라 저장합니다. 저장한 기록은 **Places**(어디)와 **Days**(언제) 두 축으로 다시 보고, AI가 사진을 이해해 둔 덕분에 메모에 쓰지 않은 말로도 찾을 수 있습니다. 같은 카페에 두 번 갔다면 지도에서는 핀 하나, Days에서는 두 날짜로 보입니다.
+
+![VisitLog 아키텍처](docs/architecture/visitlog-architecture.png)
 
 ## 핵심 기능
 
-- 사진 일괄 업로드와 촬영 시각·GPS 추출
-- 시간과 거리 기반 방문 묶음, OCR과 장소 검색을 활용한 후보 순위 산정
-- 방문 초안에서 사진 묶음, 장소, 날짜 수정 및 확정. 동행인과 메모는 선택 입력
-- 장소별 지도(Places), 현지 방문 날짜별 기록·일기(Days), 통합 검색
+| 영역 | 기능 |
+| --- | --- |
+| 기록 남기기 | 사진 최대 10장 올리기, 촬영 시각·GPS로 초안 자동 채움, 사진 옮기기·나누기, 카카오 장소 검색, 별점·메모 |
+| Places | 다녀온 곳·찜 폴더, 분류·지역별 목록, 전체 지도, 장소별 방문 요약 |
+| Days | 날짜별 피드(날씨·일기·장소), 하루 상세, 달력 |
+| 일기 | 감정 8가지와 하루 일기, **AI 일기 초안** |
+| 검색 | 장소·기록·일기 통합 검색. **글자 → AI 태그 → AI 연관어 → 의미 유사도** 4단계 |
+| 계정·배포 | 카카오 로그인, GitHub Actions → GHCR → EC2 자동 배포 |
+
+## AI를 쓴 곳
+
+| 기능 | 방식 |
+| --- | --- |
+| 검색 색인 | 기록을 확정하면 워커가 EXIF 없는 썸네일·장소명·메모를 Gemini에 보내 숨은 태그와 장면 설명을 만들고 768차원 임베딩으로 저장 |
+| 하이브리드 검색 | 사용자가 쓴 글자가 항상 먼저, 그다음 AI 태그·연관어(햄버거 → 피자·치킨)·코사인 유사도. 같은 검색어의 해석은 DB에 저장해 같은 결과를 냄 |
+| 일기 초안 | 그날 기록의 장소·태그·장면 설명·날씨와 고른 감정으로 2~3문장. 저장은 사용자가 |
+| 사진 단서 (선택) | 동의한 업로드에만 간판 상호·업종을 읽어 장소 검색어로 제안 |
+
+AI가 꺼지거나 실패해도 기록하기·보기·글자 검색은 그대로 동작합니다. 자세한 내용은 [AI 활용](docs/ai.md)에 있습니다.
+
+## 기술 스택
+
+| 영역 | 스택 |
+| --- | --- |
+| 백엔드 | Java 21, Spring Boot 3.5, JdbcClient, Flyway |
+| DB | MySQL 8.4 (벡터도 BLOB으로 함께 저장) |
+| 프런트 | Vue 3, TypeScript, Vite, v-calendar, vaul-vue |
+| 지도·장소 | 카카오맵 JS SDK(실패 시 Leaflet + OSM), 카카오 로컬 REST |
+| AI | Gemini `gemini-3.8-flash`·`gemini-embedding-2`(SSAFY GMS), OpenAI `gpt-4.1-mini`(선택) |
+| 외부 데이터 | Open-Meteo 날씨, Google Places 평점(선택) |
+| 테스트 | JUnit, MockMvc, H2, Testcontainers MySQL 8.4 |
+| 인프라 | Docker Compose, nginx, GitHub Actions, GHCR, AWS EC2 |
+
+선정 이유는 [아키텍처](docs/architecture.md#기술-스택과-선정-이유)에 있습니다.
 
 ## 로컬 실행
 
-Java 21·Spring Boot, Vue 3·TypeScript·Vite, MySQL 8.4를 Docker Compose로 실행합니다. Maven Wrapper와 npm 잠금 파일로 빌드 환경을 맞추고, Flyway로 DB 변경 이력을 관리합니다. 첫 화면은 최근 방문 사진이 모이는 기록장이고, 사진 업로드는 `/upload`에서 시작합니다.
+Docker Compose로 MySQL, API, 워커, Vue 개발 서버를 함께 실행합니다. Maven Wrapper와 npm 잠금 파일로 빌드 환경을 맞춥니다. 구성 설명은 [인프라](docs/infra.md)에 있습니다.
 
 Docker Desktop 또는 Docker Engine과 Compose v2를 설치한 뒤 저장소 루트에서 실행합니다.
 
@@ -116,17 +148,18 @@ docker compose -f compose.ec2.yaml up -d --build --wait
 
 서버 쪽 비밀값(DB 비밀번호, 카카오 REST 키, 선택 연동 키)은 서버의 `.env`에만 둔다. 배포가 끝나면 워크플로가 서버 `.env`의 `VISITLOG_IMAGE_TAG`를 배포한 커밋 태그로 갱신한다. 그래서 서버에서 `.env`를 고친 뒤 `docker compose -f compose.ec2.yaml up -d --no-build`로 재시작해도 현재 배포 버전이 유지된다. 보안 그룹은 80(필요하면 443)과 Actions가 접속할 22를 연다. 서버에서는 데모 사용자 헤더가 꺼져 있어 **카카오 로그인으로만 들어갈 수 있다.** 서버 `.env`에 `VISITLOG_AUTH_KAKAO_REDIRECT_URI=http://<서버 주소>/api/v1/auth/kakao/callback`(그리고 권장 `VISITLOG_AUTH_KAKAO_CLIENT_SECRET`)를 넣고, 같은 주소를 카카오 콘솔에 등록한다. HTTP 서버라 세션 쿠키가 Secure가 아니므로, 실사용 전에 도메인과 HTTPS를 붙이고 `VISITLOG_AUTH_COOKIE_SECURE=true`로 바꾼다.
 
-## 개발 문서
+## 문서
 
 | 문서 | 내용 |
 | --- | --- |
-| [기획 개요](docs/product.md) | 대상 사용자, 주요 화면, 사용 흐름, MVP 완료 조건 |
-| [아키텍처](docs/architecture.md) | 모듈 구성, 비동기 분석, 재시도, 장소 매칭 |
-| [데이터 모델과 API](docs/data-api.md) | 데이터 책임, 조회 기준, API 계약과 오류 |
-| [구현 및 검증 계획](docs/implementation.md) | 2인 2주 일정, 테스트, 데모, 리스크 |
-| [협업 규칙](docs/contributing.md) | 브랜치, 커밋, PR, 설정 파일 관리 |
-| [Codex 개발 환경](docs/codex-setup.md) | 서브에이전트, 개발 플러그인, 첫 작업 시작 방법 |
-| [Claude Code 개발 환경](docs/claude-setup.md) | CLAUDE.md, 서브에이전트, 스킬, 권한 설정 |
-| [진행 현황](docs/status.md) | 완료한 것, 다음 단계, 알려진 공백 |
-| [기록장 개선 계획](docs/experience-roadmap.md) | 홈 개편, 장소 확인, 후기·일기, 날씨, 이미지 단서의 구현 단위 |
-| [프로젝트 평가 기준](docs/evaluation.md) | 완성도·사용성·AI 활용성·발표·팀워크 점수와 검증 증거 |
+| [서비스 기획](docs/product.md) | 문제와 대상, 핵심 개념, 기능, 유저 플로우, 화면 구조, 초기 기획 대비 변경 |
+| [화면별 기능 명세](docs/features.md) | 화면마다 할 수 있는 일, 동작 규칙, 빈·오류 상태 |
+| [아키텍처](docs/architecture.md) | 구성도, 기술 스택 선정 이유, 모듈, 핵심 흐름, 정합성, 인증, 데이터 모델 |
+| [AI 활용](docs/ai.md) | AI 적용 지점, 색인·검색·일기 파이프라인, 데이터 전처리, 프롬프트 설계, 측정 |
+| [인프라와 외부 연동](docs/infra.md) | 로컬·서버 구성, CI/CD, 백그라운드 작업, 환경 변수, 외부 API |
+| [데이터 모델과 API](docs/data-api.md) | 엔드포인트 목록, API 계약과 오류 |
+| [프로젝트 평가 기준](docs/evaluation.md) | 평가표, 항목별 증거와 보충할 것, 검증 기록 |
+| [진행 현황](docs/status.md) | 현재 상태, 단계별 작업 기록, 알려진 공백 |
+| [협업 규칙](docs/contributing.md) | 브랜치, 커밋, PR |
+| [Claude Code](docs/claude-setup.md) · [Codex](docs/codex-setup.md) 개발 환경 | 코딩 에이전트 하네스: 공통 규칙, 서브에이전트, 스킬, 권한 |
+| [아키텍처 그림](docs/architecture/README.md) | 발표용 구성도·AI 검색 흐름 PNG/SVG |

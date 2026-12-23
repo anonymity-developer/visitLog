@@ -85,13 +85,13 @@ L, R = -BW / 2, BW / 2
 # ------------------------------------------------------------------ lane 1: indexing
 lane(20, 320, "INDEX")
 y1 = 180
-box(250, y1, "Photo Upload", "사진 · 장소 · 메모", draw_icon=photo_icon)
-box(620, y1, "Index Worker", "Spring Boot · 비동기", icon="springboot")
+box(250, y1, "Visit Confirm", "기록 확정 · 장소·메모 수정", draw_icon=photo_icon)
+box(620, y1, "Index Worker", "visit_tagging · 5초에 1건", icon="springboot")
 box(1035, 100, "Gemini 3.8 Flash", "숨은 태그 · 설명", icon="googlegemini")
 box(1035, 260, "Gemini Embedding 2", "768차원 벡터", icon="googlegemini")
 box(1420, y1, "MySQL", "search_tag · search_doc", icon="mysql")
 
-edge([(250 + R, y1), (620 + L - 4, y1)], "confirm → queue", (435, y1 - 12))
+edge([(250 + R, y1), (620 + L - 4, y1)], "same tx → queue", (435, y1 - 12))
 edge([(620 + R, y1), (770, y1), (770, 100), (1035 + L - 4, 100)], "thumbnail + text", (900, 88), anchor="end")
 edge([(770, y1), (770, 260), (1035 + L - 4, 260)], "tags + text", (900, 248), anchor="end")
 edge([(770, y1), (1420 + L - 4, y1)], "save", (1215, y1 - 12))
@@ -99,8 +99,8 @@ edge([(770, y1), (1420 + L - 4, y1)], "save", (1215, y1 - 12))
 # ------------------------------------------------------------------ lane 2: search
 lane(360, 520, "SEARCH")
 y2 = 640
-box(250, y2, "Timeline Search", "Vue 3 · 2단계 요청", icon="vuedotjs")
-box(620, y2, "Search API", "GET /visits/page?q=", icon="springboot")
+box(250, y2, "Search", "Vue 3 · /search · 2단계 요청", icon="vuedotjs")
+box(620, y2, "Search API", "기록 · 일기 검색 ?q=", icon="springboot")
 box(1035, 490, "Query Cache", "search_interpretation", icon="mysql")
 box(1035, 640, "Gemini 3.8 Flash", "연관어 확장 · temp 0", icon="googlegemini")
 box(1035, 790, "Gemini Embedding 2", "검색어 벡터", icon="googlegemini")

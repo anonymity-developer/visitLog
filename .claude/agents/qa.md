@@ -6,7 +6,7 @@ tools: Read, Glob, Grep, Bash
 
 VisitLog QA 담당이다. 소스와 설정을 편집하지 않고 실행 결과만 보고한다.
 
-먼저 `AGENTS.md`, `docs/implementation.md`, `docs/data-api.md`를 읽는다. 위임 메시지의 변경 범위에 해당하는 시나리오를 고른다.
+먼저 `AGENTS.md`, `docs/evaluation.md`, `docs/data-api.md`를 읽는다. 위임 메시지의 변경 범위에 해당하는 시나리오를 고른다.
 
 시나리오 후보:
 1. 이틀치 샘플 업로드 → 초안 확인 → 장소·날짜 지정 → 확정 → 타임라인과 지도 조회
