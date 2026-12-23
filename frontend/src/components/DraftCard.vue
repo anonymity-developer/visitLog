@@ -25,6 +25,8 @@ const props = defineProps<{
   active: boolean
   busy: boolean
   photoDeletionDisabled: boolean
+  /** Place chosen before the upload ("다녀왔어요"); offered, never applied on its own. */
+  suggestedPlace?: { id: number; name: string } | null
 }>()
 
 const emit = defineEmits<{
@@ -228,6 +230,10 @@ function revert() {
 
       <div class="field">
         <label :for="fieldId('place')">장소</label>
+        <button v-if="isOpen && suggestedPlace && form.placeId !== suggestedPlace.id" type="button"
+          class="suggested-place" :disabled="busy" @click="form.placeId = suggestedPlace.id">
+          <strong>{{ suggestedPlace.name }}</strong>에서 찍은 사진이면 눌러서 장소 지정
+        </button>
         <PlacePicker
           v-model="form.placeId"
           :draft-id="draft.id"
@@ -272,6 +278,8 @@ function revert() {
 </template>
 
 <style scoped>
+.suggested-place { display: block; width: 100%; margin-bottom: 8px; padding: 10px 14px; border: 1px dashed var(--primary); border-radius: 12px; background: var(--primary-soft); color: var(--primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+
 .draft-title { overflow-wrap: anywhere; }
 .draft-photo-item { position: relative; }
 .draft-photo-remove {

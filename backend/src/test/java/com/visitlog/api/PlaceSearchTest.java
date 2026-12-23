@@ -14,18 +14,22 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import com.sun.net.httpserver.HttpServer;
+import com.visitlog.api.place.PlaceCategoryBackfill;
 
 class PlaceSearchTest extends ApiTestSupport {
+    @Autowired
+    private PlaceCategoryBackfill backfill;
     private static final HttpServer SERVER = mockServer();
     private static final AtomicInteger UPSTREAM_STATUS = new AtomicInteger(200);
     private static final AtomicReference<String> UPSTREAM_REQUEST = new AtomicReference<>();
     private static final String POI = """
             {"documents":[{"id":"12345","place_name":"합성 카페","road_address_name":"샘플로 5",
-            "category_name":"음식점 > 카페","x":"127.001","y":"37.001","distance":"97"}]}
+            "category_name":"음식점 > 카페","category_group_code":"CE7","x":"127.001","y":"37.001","distance":"97"}]}
             """;
     private static final String ADDRESS = """
             {"documents":[{"address_name":"합성 주소","x":"127.002","y":"37.002"}]}
@@ -128,9 +132,38 @@ class PlaceSearchTest extends ApiTestSupport {
         assertThat(place.path("providerUrl").asText()).isEqualTo("https://place.map.kakao.com/12345");
         // The address comes from the server-side search result, not from the client.
         assertThat(place.path("address").asText()).isEqualTo("샘플로 5");
+        // Kakao's category is stored as given: group code and path.
+        assertThat(place.path("categoryCode").asText()).isEqualTo("CE7");
+        assertThat(place.path("categoryName").asText()).isEqualTo("음식점 > 카페");
+        assertThat(json(getAs(USER_A, "/api/v1/places").andExpect(status().isOk())).findValuesAsText("categoryCode"))
+                .contains("CE7");
         postJson(USER_A, "/api/v1/places/import",
                 Map.of("mode", "keyword", "q", "카페", "providerPlaceId", "999", "name", "내 장소"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void backfillFillsCategoriesOfOlderKakaoPlacesOnceAndLeavesHandPinsAlone() throws Exception {
+        jdbc.sql("DELETE FROM place WHERE provider_place_id IN ('12345', '777')").update();
+        jdbc.sql("""
+                INSERT INTO place (user_id, name, latitude, longitude, provider, provider_place_id, created_at)
+                VALUES (1, '합성 카페', 37.001, 127.001, 'KAKAO', '12345', CURRENT_TIMESTAMP),
+                       (1, '이름 바꾼 곳', 37.001, 127.001, 'KAKAO', '777', CURRENT_TIMESTAMP),
+                       (1, '손으로 찍은 곳', 37.001, 127.001, NULL, NULL, CURRENT_TIMESTAMP)
+                """).update();
+
+        assertThat(backfill.fillBatch(10)).isEqualTo(2);
+
+        var rows = jdbc.sql("""
+                SELECT COALESCE(provider_place_id, 'hand'), category_code, category_name, address FROM place
+                WHERE user_id = 1 AND name IN ('합성 카페', '이름 바꾼 곳', '손으로 찍은 곳') ORDER BY name
+                """).query((rs, n) -> rs.getString(1) + "|" + rs.getString(2) + "|" + rs.getString(3) + "|" + rs.getString(4))
+                .list();
+        // Found by id: Kakao's category and address. Not found: checked with an empty code. Hand pin: untouched.
+        assertThat(rows).containsExactlyInAnyOrder("12345|CE7|음식점 > 카페|샘플로 5", "777||null|null",
+                "hand|null|null|null");
+        assertThat(backfill.fillBatch(10)).isZero();
+        jdbc.sql("DELETE FROM place WHERE name IN ('합성 카페', '이름 바꾼 곳', '손으로 찍은 곳') AND user_id = 1").update();
     }
 
     @Test

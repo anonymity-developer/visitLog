@@ -55,7 +55,7 @@ public class PlaceSearchService {
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "PLACE_RESULT_CHANGED",
                         "검색 결과가 달라졌어요. 다시 골라 주세요.", null));
         return places.createLinked(user, new CreatePlaceRequest(request.name(), request.latitude(), request.longitude(),
-                chosen.address()), request.providerPlaceId());
+                chosen.address()), request.providerPlaceId(), chosen.categoryCode(), chosen.category());
     }
 
     private Coordinates photoLocation(long userId, long draftId) {

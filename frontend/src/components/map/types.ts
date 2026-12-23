@@ -10,6 +10,8 @@ export interface PinMarker {
   /** User-entered place name. Only ever written with textContent / attributes. */
   label: string
   onClick: () => void
+  /** Pin colour from the app's own palette (e.g. a saved list colour); never user input. */
+  color?: string
 }
 
 export interface MapOptions {
@@ -44,13 +46,19 @@ export function pinElement(pin: PinMarker): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'map-pin'
-  button.title = `${pin.label} · 기록 ${pin.count}개`
+  button.title = pin.count > 0 ? `${pin.label} · 기록 ${pin.count}개` : `${pin.label} · 찜한 곳`
   button.setAttribute('aria-label', button.title)
   const body = document.createElement('span')
   body.className = pin.selected ? 'map-pin-body is-selected' : 'map-pin-body'
+  // A pin's color stays when selected; selection is shown by a bigger pin instead.
+  if (pin.color && /^#[0-9a-f]{6}$/i.test(pin.color)) {
+    body.style.background = pin.color
+    body.classList.add('has-color')
+  }
   const count = document.createElement('span')
   count.className = 'map-pin-count'
-  count.textContent = String(Number(pin.count))
+  // A saved place never visited has no count; it shows a heart instead.
+  count.textContent = pin.count > 0 ? String(Number(pin.count)) : '♥'
   body.append(count)
   button.append(body)
   button.addEventListener('click', (event) => {

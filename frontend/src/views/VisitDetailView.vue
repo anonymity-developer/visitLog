@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronRight } from 'lucide-vue-next'
 import ExternalRating from '../components/ExternalRating.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import { useVisitWeather } from '../composables/useVisitWeather'
@@ -207,7 +208,10 @@ onBeforeUnmount(() => (unmounted = true))
 
   <template v-else-if="visit">
     <section class="page-head">
-      <h1 :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</h1>
+      <h1 :class="{ 'is-unknown': !visit.place }">
+        <RouterLink v-if="visit.place" :to="`/places/${visit.place.id}`" class="place-link">{{ visit.place.name }}<ChevronRight :size="22" aria-hidden="true" /></RouterLink>
+        <template v-else>장소 미정</template>
+      </h1>
       <p>{{ formatLocalDate(visit.localDate) }} · {{ formatLocalTime(visit.localTime) }}</p>
       <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" :region="visit.place?.name" full />
     </section>
@@ -275,20 +279,11 @@ onBeforeUnmount(() => (unmounted = true))
       </div>
     </section>
 
-    <section v-if="previousVisits.length" class="panel">
-      <h2 class="panel-title">이 장소의 다른 기록</h2>
-      <ul class="visit-list">
-        <li v-for="previous in previousVisits" :key="previous.id">
-          <RouterLink :to="`/visits/${previous.id}`" class="visit-card">
-            <div class="visit-card-body">
-              <strong>{{ formatLocalDate(previous.localDate) }}</strong>
-              <StarScore v-if="previous.rating" :value="previous.rating" class="muted small" />
-              <span v-if="previous.note" class="pre-line">{{ previous.note }}</span>
-            </div>
-          </RouterLink>
-        </li>
-      </ul>
-    </section>
+    <!-- The place page lists every review here; this only points to it. -->
+    <RouterLink v-if="visit.place && previousVisits.length" :to="`/places/${visit.place.id}`" class="all-reviews press">
+      <span>이 장소의 리뷰 모두 보기 <span class="tnum muted">{{ previousVisits.length + 1 }}</span></span>
+      <ChevronRight :size="20" aria-hidden="true" />
+    </RouterLink>
 
     <DeleteVisitDialog
       v-if="confirmingDelete"
@@ -300,3 +295,10 @@ onBeforeUnmount(() => (unmounted = true))
     />
   </template>
 </template>
+
+<style scoped>
+.place-link { display: inline-flex; align-items: center; gap: 2px; color: inherit; text-decoration: none; }
+.place-link svg { flex: none; color: var(--text-3); }
+.all-reviews { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-radius: var(--r-card); background: var(--card); color: var(--text); font-size: 16px; font-weight: 700; text-decoration: none; }
+.all-reviews svg { color: var(--text-3); }
+</style>

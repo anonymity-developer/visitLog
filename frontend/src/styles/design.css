@@ -227,7 +227,7 @@ time {
   bottom: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   width: 100%;
   max-width: 560px;
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
@@ -1326,6 +1326,11 @@ textarea:disabled {
 
 .map-pin-body.is-selected {
   background: var(--text);
+}
+
+.map-pin-body.is-selected.has-color {
+  transform: rotate(-45deg) scale(1.25);
+  box-shadow: 0 6px 16px rgba(2, 32, 71, 0.4);
 }
 
 .dialog {

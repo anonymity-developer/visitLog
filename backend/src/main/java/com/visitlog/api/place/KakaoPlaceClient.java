@@ -106,8 +106,10 @@ public class KakaoPlaceClient {
         String id = addressSearch ? null : item.path("id").asText("");
         if (!addressSearch && (id == null || !id.matches("[0-9]{1,30}"))) return null;
         String category = item.path("category_name").asText("");
+        String groupCode = item.path("category_group_code").asText("");
         Double distance = number(item, "distance");
-        return new Candidate(id, name, address, category.isBlank() ? null : category, latitude, longitude,
+        return new Candidate(id, name, address, category.isBlank() ? null : category,
+                groupCode.matches("[A-Z0-9]{2,10}") ? groupCode : null, latitude, longitude,
                 distance == null || distance < 0 || distance > Integer.MAX_VALUE ? null : distance.intValue(),
                 providerUrl(id));
     }
@@ -133,6 +135,7 @@ public class KakaoPlaceClient {
 
     public record Coordinates(double latitude, double longitude) {}
 
-    public record Candidate(String providerPlaceId, String name, String address, String category,
+    /** {@code category} is Kakao's category path, {@code categoryCode} its group code (null when it has none). */
+    public record Candidate(String providerPlaceId, String name, String address, String category, String categoryCode,
                             double latitude, double longitude, Integer distanceMeters, String providerUrl) {}
 }

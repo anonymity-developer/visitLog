@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink } from 'vue-router'
 import { errorMessage, isApiError, isConflict } from '../api/client'
 import { confirmDraft, deleteDraft, updateDraft } from '../api/drafts'
+import { getPlaceDetail } from '../api/lists'
 import { listPlaces } from '../api/places'
+import { batchPlace } from '../composables/visitPlan'
 import { createDraft, deleteUploadPhoto, getUploadBatch, listDrafts, listUploadPhotos, movePhotos, startAnalysis, uploadPhotos } from '../api/uploads'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import DraftCard from '../components/DraftCard.vue'
@@ -18,6 +20,8 @@ import type { Draft, Photo, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
 const props = defineProps<{ batchId: number }>()
+/** Place picked with "다녀왔어요" before this upload, offered on each draft. */
+const suggestedPlace = batchPlace(props.batchId)
 const toast = useToast()
 const { ask } = useConfirm()
 
@@ -182,6 +186,11 @@ async function loadPlaces() {
   try {
     places.value = await listPlaces()
     placesError.value = false
+    // The picker names places from this list; add the suggested one if it is not there.
+    if (suggestedPlace && !places.value.some((place) => place.id === suggestedPlace.id)) {
+      const { place } = await getPlaceDetail(suggestedPlace.id).catch(() => ({ place: null }))
+      if (place) places.value = [...places.value, place]
+    }
   } catch {
     placesError.value = true
   }
@@ -546,6 +555,7 @@ onBeforeUnmount(() => {
         :movable-count="draft.status === 'OPEN' ? movableInto(draft).length : 0"
         :busy="busyIds.has(draft.id) || controlsBusy"
         :photo-deletion-disabled="analysisActive || analysisStarting"
+        :suggested-place="suggestedPlace"
         @remove-photo="removePhoto"
         @toggle-photo="togglePhoto"
         @move-here="moveTo(draft)"
