@@ -9,9 +9,30 @@
 - 방문마다 내 별점과 소감을 선택 입력하고, 하루 일기에 감정을 기록한다. Open-Meteo 날씨 조회, 사진 단서를 이용한 검색 제안, Google Places 외부 평점은 설정에 따라 활성화한다. [선택 연동 설정](../README.md#선택-연동)
 - 카카오·OpenAI·Google Places는 제공처 키 설정 후 공개용 샘플로 실호출을 검증한다. 키워드로 내 방문을 검색하는 기능, 추억 다시 보기, 월간 돌아보기는 후속 기능이다. [검증 결과](evaluation.md#기록장-개선-검증)
 
-## Places·Days 리뉴얼 (진행 중)
+## 업로드 화면 개선 (진행 중)
 
-Places(1~3단계)는 [PR #22](https://github.com/anonymity-developer/visitLog/pull/22)로 합쳤다. Days와 검색은 `feat/days-renewal` 브랜치에서 진행한다.
+`feat/upload-renewal` 브랜치. 최근 업로드를 브라우저(localStorage)에 기억하던 방식 때문에 끝난 업로드가 쌓이고, 다른 기기나 10개 밖의 미확정 초안은 보이지 않았다.
+
+| 단계 | 내용 | 상태 |
+| --- | --- | --- |
+| 정리할 업로드 목록 | `GET /api/v1/uploads`: 분석 중이거나 확정 방문에 들어가지 않은 사진이 남은 배치만(최신순 50개, 썸네일 4장). 업로드 탭 `정리할 사진`과 홈 `이어서 정리` 카드가 같이 씀. 브라우저 저장 목록·`목록에서 빼기` 삭제 | 완료 |
+| 버리기 | `DELETE /api/v1/uploads/{batchId}`: OPEN 초안과 확정 안 된 사진(파일 포함) 삭제, 확정 기록·배치는 유지. 분석 중 `409 ANALYSIS_ACTIVE` | 완료 |
+| 올리기 흐름·화면 | 고른 사진을 썸네일 격자로(장마다 빼기, `추가` 타일), 10MB 초과는 빨간 테두리. 성공하면 바로 초안 화면으로, 거부된 파일은 초안 화면 안내로 넘김. 소제목은 카드 밖, 버튼은 일기 쓰기와 같은 `form-actions` | 완료 |
+| 문구·제목 통일 | 화면 제목 `하루 상세`·`사진 올리기`, 업로드로 가는 버튼은 모두 `사진 올리기`, 기분→감정, 소감→메모(API `note`), 장소 페이지 리뷰→`내 기록`, 업로드→올리기, 촬영 시각. 초안 화면 `사진 분석`·`아직 묶이지 않은 사진` 제목을 카드 밖으로(사진 추가는 제목 줄) | 완료 |
+| 한도·형식 | 한 번에(배치당) 10장, 장당 10MB(합계 100MB). WebP 접수(TwelveMonkeys 디코더, EXIF 촬영 시각·위치·방향도 읽음) | 완료 |
+
+| 검증 | 결과 |
+| --- | --- |
+| `./mvnw verify` | 통과: H2 140개(`UploadListDiscardTest` 4개, WebP 1개 추가), MySQL IT 131개, 실패 0 |
+| `npm run build` | 통과 |
+| 390px Compose: 빈 업로드 탭·정리 목록(데모 A 20개), 사진 고르기(JPEG·WebP)·10MB 초과 표시, 홈 카드 | 통과 |
+| 390px Compose: 데모 B로 합성 사진 3장(WebP 1장) 올리기 → 초안 화면 바로 이동 → 목록 → 버리기 확인 창 → 목록에서 빠짐 | 통과. DB에서 그 배치만 사진 0장 확인 |
+| 문구 통일 뒤 `npm run build`, 390px 초안 화면·장소 페이지·하루 상세·홈 | 통과. `아직 묶이지 않은 사진` 상태는 데이터가 없어 화면 미확인 |
+| 실제 휴대폰 사진(큰 WebP·HEIC 변환본), 실제 휴대폰 | 미실행 |
+
+## Places·Days 리뉴얼
+
+Places(1~3단계)는 [PR #22](https://github.com/anonymity-developer/visitLog/pull/22), Days와 검색은 [PR #23](https://github.com/anonymity-developer/visitLog/pull/23)으로 합쳤다.
 
 `feat/places-days-renewal` 브랜치. 탭을 `Home / Places / Days / Upload`로 바꾸고, 같은 기록을 Places는 장소(어디), Days는 날짜(언제) 축으로 보여 준다.
 

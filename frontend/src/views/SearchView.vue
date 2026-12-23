@@ -209,7 +209,7 @@ const nothing = computed(() => !visitsLoading.value && !journalsLoading.value &&
   <form class="search-field" role="search" @submit.prevent="commit()">
     <Search class="search-field-icon" :size="20" aria-hidden="true" />
     <input ref="input" v-model="text" type="search" :maxlength="SEARCH_MAX_LENGTH" enterkeyhint="search"
-      placeholder="장소, 음식, 메모, 일기로 찾기" aria-label="검색어" />
+      placeholder="내 기록에서 무엇을 찾을까요?" aria-label="검색어" />
     <button v-if="text" type="button" class="search-field-clear" aria-label="검색어 지우기" @click="clear">
       <X :size="18" aria-hidden="true" />
     </button>
@@ -234,7 +234,7 @@ const nothing = computed(() => !visitsLoading.value && !journalsLoading.value &&
         </li>
       </ul>
     </template>
-    <p v-else id="recent-title" class="search-hint">가 본 곳, 먹은 음식, 같이 간 사람, 메모나 일기에 쓴 말로 찾아 보세요.</p>
+    <p v-else id="recent-title" class="search-hint">가 본 곳, 먹은 음식, 같이 간 사람, 메모이나 일기에 쓴 말로 찾아 보세요.</p>
   </section>
 
   <template v-else>

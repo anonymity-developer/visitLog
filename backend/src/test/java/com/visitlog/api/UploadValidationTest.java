@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.zip.CRC32;
 
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,29 @@ class UploadValidationTest extends ApiTestSupport {
                 .containsExactly("image/jpeg", "image/png");
     }
 
+    /** Synthetic 64x48 WebP with EXIF orientation 6 (90 degrees clockwise) and DateTimeOriginal 2026:05:04 13:20:00. */
+    private static final byte[] WEBP_WITH_EXIF = Base64.getDecoder().decode(
+            "UklGRrAAAABXRUJQVlA4WAoAAAAIAAAAPwAALwAAVlA4ID4AAACQAwCdASpAADAAPrVaqE+nJSOiIqgA4BaJZwB2AAAqNMY4fBmAAP7L"
+                    + "t///BBXMy9nh//+Fa3s9geY+QQAAAEVYSUZMAAAATU0AKgAAAAgAAgESAAMAAAABAAYAAIdpAAQAAAABAAAAJgAAAAAAAZADAAIA"
+                    + "AAAUAAAAOAAAAAAyMDI2OjA1OjA0IDEzOjIwOjAwAA==");
+
+    @Test
+    void acceptsWebpAndReadsItsExif() throws Exception {
+        JsonNode body = upload(USER_A, "webp-1",
+                new MockMultipartFile("photos", "phone.webp", "image/webp", WEBP_WITH_EXIF),
+                new MockMultipartFile("photos", "cut.webp", "image/webp", Arrays.copyOf(WEBP_WITH_EXIF, 40)));
+
+        assertThat(body.get("accepted")).hasSize(1);
+        JsonNode photo = body.get("accepted").get(0);
+        // Orientation 6 swaps the displayed width and height.
+        assertThat(photo.get("width").asInt()).isEqualTo(48);
+        assertThat(photo.get("height").asInt()).isEqualTo(64);
+        assertThat(photo.get("takenAt").asText()).isEqualTo("2026-05-04T13:20:00");
+        assertRejected(body.get("rejected").get(0), 1, "cut.webp", "DECODE_FAILED");
+        assertThat(jdbc.sql("SELECT mime_type FROM photo").query(String.class).single()).isEqualTo("image/webp");
+        getAs(USER_A, "/api/v1/photos/" + photo.get("id").asLong() + "/thumbnail").andExpect(status().isOk());
+    }
+
     @Test
     void allInvalidFilesCreateNoBatchAndReturn400() throws Exception {
         uploadRaw(USER_A, "bad-1",
@@ -74,7 +98,7 @@ class UploadValidationTest extends ApiTestSupport {
 
     @Test
     void enforcesFileCountAndIdempotencyKeyPresence() throws Exception {
-        uploadRaw(USER_A, "too-many", jpegs("many-", 21))
+        uploadRaw(USER_A, "too-many", jpegs("many-", 11))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
         uploadRaw(USER_A, null, jpegs("nokey-", 1))

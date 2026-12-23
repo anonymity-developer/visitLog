@@ -73,7 +73,7 @@ function save() {
     </label>
     <RatingPicker v-model="form.rating" :name="fieldId('rating')" :disabled="busy" />
     <label class="field" :for="fieldId('note')">
-      <span>소감</span>
+      <span>메모</span>
       <textarea :id="fieldId('note')" v-model="form.note" rows="3" maxlength="1000" :disabled="busy"></textarea>
     </label>
 

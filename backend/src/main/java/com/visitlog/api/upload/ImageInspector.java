@@ -35,6 +35,8 @@ public class ImageInspector {
 
     private static final byte[] JPEG_MAGIC = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
     private static final byte[] PNG_MAGIC = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] RIFF_MAGIC = {'R', 'I', 'F', 'F'};
+    private static final byte[] WEBP_MAGIC = {'W', 'E', 'B', 'P'};
 
     private final ExifExtractor exif;
 
@@ -74,12 +76,16 @@ public class ImageInspector {
             format = "png";
             mimeType = "image/png";
             extension = "png";
+        } else if (isWebp(data)) {
+            format = "webp";
+            mimeType = "image/webp";
+            extension = "webp";
         } else {
-            throw new RejectedImageException("UNSUPPORTED_TYPE", "JPEG 또는 PNG 이미지가 아닙니다.");
+            throw new RejectedImageException("UNSUPPORTED_TYPE", "JPEG, PNG 또는 WebP 이미지가 아닙니다.");
         }
 
         Decoded decoded = decode(data, format);
-        int orientation = "jpeg".equals(format) ? exif.readOrientation(data) : 1;
+        int orientation = "png".equals(format) ? 1 : exif.readOrientation(data);
         byte[] thumbnail = thumbnail(decoded.image(), orientation);
         boolean swap = orientation >= 5;
         return new Inspected(mimeType, extension, swap ? decoded.height() : decoded.width(),
@@ -186,12 +192,21 @@ public class ImageInspector {
         return new RejectedImageException("DECODE_FAILED", "이미지를 읽을 수 없습니다.");
     }
 
+    /** RIFF container whose form type (bytes 8..11) is WEBP. */
+    public static boolean isWebp(byte[] data) {
+        return startsWith(data, RIFF_MAGIC) && startsWith(data, 8, WEBP_MAGIC);
+    }
+
     private static boolean startsWith(byte[] data, byte[] prefix) {
-        if (data.length < prefix.length) {
+        return startsWith(data, 0, prefix);
+    }
+
+    private static boolean startsWith(byte[] data, int offset, byte[] prefix) {
+        if (data.length < offset + prefix.length) {
             return false;
         }
         for (int i = 0; i < prefix.length; i++) {
-            if (data[i] != prefix[i]) {
+            if (data[offset + i] != prefix[i]) {
                 return false;
             }
         }

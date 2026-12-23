@@ -27,6 +27,8 @@
 | 메서드와 경로 | 요청·응답 |
 | --- | --- |
 | `POST /api/v1/uploads` | multipart `photos`, `Idempotency-Key`. `202`와 batchId, 파일별 수락·오류 목록 |
+| `GET /api/v1/uploads` | 정리할 업로드 목록. 분석 중이거나 확정하지 않은 사진이 남은 배치만 |
+| `DELETE /api/v1/uploads/{batchId}` | 확정하지 않은 초안과 사진 버리기. 확정한 기록은 유지 |
 | `GET /api/v1/uploads/{batchId}` | 작업 상태, 파일별 경고, 분석 진행량, 검토 가능한 초안 수 |
 | `GET /api/v1/uploads/{batchId}/drafts` | 초안, 연결 사진, 장소 후보와 근거 |
 | `PATCH /api/v1/uploads/{batchId}/drafts` | 묶음 병합·분리·사진 이동. 변경 대상별 version으로 동시 편집 검증 |
@@ -41,7 +43,7 @@
 
 ## 오류와 제한
 
-모든 읽기·쓰기는 인증 세션에서 userId를 사용합니다. 리소스가 없거나 소유자가 다르면 `404`를 반환합니다. 초안 version 충돌이나 동일 멱등 키의 다른 요청은 `409`로 처리합니다. 단일 배치는 최대 20장, 장당 10MB, 전체 60MB를 개발 초기값으로 사용하고 부하 측정 후 조정합니다. 컨테이너와 프록시의 업로드 제한도 함께 맞춥니다. 규격 위반은 `400` 또는 `413`과 원인을 돌려줍니다. 초기 접수 형식은 JPEG와 PNG로 정하고 HEIC는 샘플 확보 후 검증합니다.
+모든 읽기·쓰기는 인증 세션에서 userId를 사용합니다. 리소스가 없거나 소유자가 다르면 `404`를 반환합니다. 초안 version 충돌이나 동일 멱등 키의 다른 요청은 `409`로 처리합니다. 단일 배치는 최대 10장, 장당 10MB(전체 100MB)로 제한합니다. 사진 수를 줄여 분석·AI 호출량을 일정하게 유지합니다. 컨테이너와 프록시의 업로드 제한도 함께 맞춥니다. 규격 위반은 `400` 또는 `413`과 원인을 돌려줍니다. 접수 형식은 JPEG, PNG, WebP이고 HEIC는 샘플 확보 후 검증합니다.
 
 ## 1단계 확정 계약 (수동 방문 사이클)
 
@@ -75,10 +77,12 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 | 메서드·경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /api/v1/uploads` | multipart `photos`(1~20개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 신규 응답의 `draftIds`는 빈 배열이다. 분석 전 사진은 `takenAt`, `takenOffset`이 null이고 `hasGps`는 false다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
+| `POST /api/v1/uploads` | multipart `photos`(1~10개), 헤더 `Idempotency-Key`(필수, 1~100자) | `202` `{batchId, accepted: Photo[], rejected: [{index, fileName, code, message}], draftIds}`. 신규 응답의 `draftIds`는 빈 배열이다. 분석 전 사진은 `takenAt`, `takenOffset`이 null이고 `hasGps`는 false다. 같은 키·같은 파일 내용(파일 이름 제외) 재전송은 `200`과 그 배치의 현재 상태(`accepted`는 배치 사진, `draftIds`는 현재 초안, `rejected`는 빈 배열), 같은 키·다른 파일은 `409 IDEMPOTENCY_CONFLICT`. 유효한 파일이 0개면 배치를 만들지 않고 `400 VALIDATION`(details에 rejected) |
+| `GET /api/v1/uploads` | | `200` `[{batchId, status, createdAt, photoCount, pendingPhotoCount, processedPhotoCount, openDraftCount, thumbnailUrls}]` 최신 업로드순, 최대 50개. 분석 작업이 `QUEUED`·`RUNNING`·`RETRY_WAIT`이거나 확정 방문에 들어가지 않은 사진(`pendingPhotoCount`)이 1장 이상인 배치만 담는다. 모두 확정했거나 비운 배치는 빠진다. `thumbnailUrls`는 확정하지 않은 사진 썸네일 최대 4개(접수순). 업로드 화면과 홈의 "이어서 정리"가 이 목록을 쓰고, 브라우저에 업로드 번호를 따로 저장하지 않는다 |
+| `DELETE /api/v1/uploads/{batchId}` | 본문 없음 | `204`. OPEN 초안과 확정 방문에 들어가지 않은 사진(파일 포함)을 지운다. 확정한 방문과 그 사진, 배치 자체는 남는다. 지울 것이 없어도 `204`. 분석 작업이 진행 중이면 `409 ANALYSIS_ACTIVE`, 다른 사용자의 배치나 없는 배치는 `404` |
 | `GET /api/v1/uploads/{batchId}` | | `{batchId, status, photoCount, draftCount, openDraftCount, createdAt, revision, attempts, processedPhotoCount, editable, proposedDraftCount}` |
 | `GET /api/v1/uploads/{batchId}/photos` | | `200 Photo[]` 접수순. 분석 전에 접수된 사진과 이미 확정한 사진도 포함 |
-| `POST /api/v1/uploads/{batchId}/photos` | multipart `photos` | `202` 신규 사진만 담은 `UploadResponse`. 미분류 사진을 분석하는 작업을 접수하며 `draftIds`는 비어 있다. 배치 내 전체 사진은 최대 20장·60MB |
+| `POST /api/v1/uploads/{batchId}/photos` | multipart `photos` | `202` 신규 사진만 담은 `UploadResponse`. 미분류 사진을 분석하는 작업을 접수하며 `draftIds`는 비어 있다. 배치 내 전체 사진은 최대 10장·100MB |
 | `DELETE /api/v1/uploads/{batchId}/photos/{photoId}` | 본문 없음 | `204`. 확정 전 사진만 삭제한다. 연결된 초안은 version을 올리고, 남은 사진이 없으면 초안도 삭제한다. 확정한 사진은 `409 DRAFT_CONFIRMED`. 사진의 배치·소유자 불일치 또는 삭제된 사진은 `404` |
 | `POST /api/v1/uploads/{batchId}/analysis` | 본문 없음 | `202` 배치 상태. 실패 후 다시 시도하거나 완료한 배치를 재분석한다. 활성 작업이 있으면 `409 ANALYSIS_ACTIVE` |
 | `GET /api/v1/uploads/{batchId}/drafts` | | `Draft[]` id 오름차순 |
@@ -148,8 +152,8 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 ### 업로드 검증
 
-- 형식은 JPEG·PNG. 확장자나 Content-Type이 아니라 파일 시그니처와 실제 디코딩으로 판단한다. 실패 코드는 `UNSUPPORTED_TYPE`(시그니처 불일치), `DECODE_FAILED`(디코딩 실패), `EMPTY_FILE`.
-- 장당 10MB, multipart 요청 전체 60MB(헤더 포함), 21장 이상은 `400`. 한도 초과 요청은 `413 PAYLOAD_TOO_LARGE`. 프런트는 한도를 넘는 선택을 전송 전에 막는다.
+- 형식은 JPEG·PNG·WebP. 확장자나 Content-Type이 아니라 파일 시그니처와 실제 디코딩으로 판단한다. 실패 코드는 `UNSUPPORTED_TYPE`(시그니처 불일치), `DECODE_FAILED`(디코딩 실패), `EMPTY_FILE`.
+- 장당 10MB, 파일 합계 100MB(multipart 요청은 헤더 포함 105MB), 11장 이상은 `400`. 촬영 시각·위치·방향은 JPEG와 WebP의 EXIF에서 읽고 PNG는 읽지 않는다. 한도 초과 요청은 `413 PAYLOAD_TOO_LARGE`. 프런트는 한도를 넘는 선택을 전송 전에 막는다.
 - 디코딩은 썸네일 크기에 맞춰 서브샘플링하고, 4천만 화소를 넘는 이미지는 `DECODE_FAILED`로 거부한다. 썸네일과 `width`·`height`에는 EXIF 회전값을 반영한다(V4 이전에 올린 사진은 그대로).
 - 원본은 `visitlog.storage.dir`(기본 `./.data/photos`) 아래 사용자별 디렉터리에 무작위 키로 저장한다. 원래 파일 이름은 DB와 응답에만 두고 로그에 남기지 않는다.
 - DB 기록이 실패하면 저장한 파일을 지운다.
@@ -174,7 +178,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 ### 내 별점과 하루 일기
 
-- 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 방문 소감으로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
+- 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 화면에서 `메모`로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
 - `GET /api/v1/journals?from&to`는 양 끝을 포함한 기간의 내 일기 목록을 날짜 오름차순으로 반환한다. `GET /api/v1/journals/{localDate}`는 해당 날짜의 `{localDate, version, title, body, mood}` 또는 `404`를 반환한다.
 - `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목(필수, 100자)과 감정(필수)을 보내고, 내용(`body`)은 4,000자까지 선택이다. 감정은 `LOVED`, `JOYFUL`, `EXCITED`, `CALM`, `NEUTRAL`, `DISAPPOINTED`, `SAD`, `TIRED` 중 하나다. 제목이나 감정이 없으면 `400`이다. 이 규칙 전에 저장된 감정·제목 없는 일기는 그대로 조회되며, 수정할 때 두 항목을 채운다.
 - `DELETE /api/v1/journals/{localDate}?version=N`는 내 일기를 삭제하고 `204`를 반환한다. 저장·삭제 시 버전 충돌은 `409`다. 일기는 방문과 독립적이라 방문을 삭제하거나 다른 날짜로 옮겨도 유지된다.

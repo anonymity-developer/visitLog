@@ -17,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.visitlog.api.common.CurrentUser;
 import com.visitlog.api.photo.PhotoDto;
 import com.visitlog.api.upload.UploadDtos.BatchDto;
+import com.visitlog.api.upload.UploadDtos.OpenBatchDto;
 import com.visitlog.api.upload.UploadDtos.UploadResponse;
 import com.visitlog.api.upload.UploadDtos.UploadResult;
 
@@ -39,6 +40,11 @@ public class UploadController {
         return ResponseEntity.status(result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(result.response());
     }
 
+    @GetMapping
+    public List<OpenBatchDto> listOpen(CurrentUser user) {
+        return uploads.listOpen(user);
+    }
+
     @PostMapping("/{batchId}/analysis")
     public ResponseEntity<BatchDto> requestAnalysis(CurrentUser user, @PathVariable("batchId") long batchId) {
         return ResponseEntity.accepted().body(uploads.requestAnalysis(user, batchId));
@@ -59,6 +65,12 @@ public class UploadController {
     public ResponseEntity<Void> deletePhoto(CurrentUser user, @PathVariable("batchId") long batchId,
                                              @PathVariable("photoId") long photoId) {
         uploads.deletePhoto(user, batchId, photoId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{batchId}")
+    public ResponseEntity<Void> discard(CurrentUser user, @PathVariable("batchId") long batchId) {
+        uploads.discard(user, batchId);
         return ResponseEntity.noContent().build();
     }
 

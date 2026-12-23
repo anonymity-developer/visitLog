@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 import com.drew.imaging.jpeg.JpegMetadataReader;
-import com.drew.imaging.jpeg.JpegProcessingException;
+import com.drew.imaging.ImageProcessingException;
+import com.drew.imaging.webp.WebpMetadataReader;
 import com.drew.lang.GeoLocation;
 import com.drew.metadata.Directory;
 import com.drew.metadata.Metadata;
@@ -21,9 +22,10 @@ import com.drew.metadata.exif.ExifIFD0Directory;
 import com.drew.metadata.exif.ExifReader;
 import com.drew.metadata.exif.ExifSubIFDDirectory;
 import com.drew.metadata.exif.GpsDirectory;
+import com.visitlog.api.upload.ImageInspector;
 
 /**
- * Reads capture time, UTC offset, GPS position and orientation from JPEG EXIF. Values that are missing or invalid
+ * Reads capture time, UTC offset, GPS position and orientation from JPEG or WebP EXIF. Values that are missing or invalid
  * stay null: file dates, edit dates and GPS clock values are never used as a substitute. Never fails an upload.
  */
 @Component
@@ -50,10 +52,13 @@ public class ExifExtractor {
         return orientation(readMetadata(jpeg));
     }
 
-    private static Metadata readMetadata(byte[] jpeg) {
+    private static Metadata readMetadata(byte[] image) {
         try {
-            return JpegMetadataReader.readMetadata(new ByteArrayInputStream(jpeg), List.of(new ExifReader()));
-        } catch (JpegProcessingException | IOException | RuntimeException e) {
+            if (ImageInspector.isWebp(image)) {
+                return WebpMetadataReader.readMetadata(new ByteArrayInputStream(image));
+            }
+            return JpegMetadataReader.readMetadata(new ByteArrayInputStream(image), List.of(new ExifReader()));
+        } catch (ImageProcessingException | IOException | RuntimeException e) {
             return new Metadata();
         }
     }

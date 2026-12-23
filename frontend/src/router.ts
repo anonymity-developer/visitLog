@@ -13,7 +13,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: 'Home' } },
-    { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '기록 남기기' } },
+    { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
     {
       path: '/uploads/:batchId(\\d+)',
       name: 'drafts',
@@ -40,7 +40,7 @@ export const router = createRouter({
       name: 'day',
       component: () => import('./views/DayView.vue'),
       props: true,
-      meta: { title: '하루' },
+      meta: { title: '하루 상세' },
     },
     { path: '/map', redirect: { path: '/places', query: { view: 'map' } } },
     {

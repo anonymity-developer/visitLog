@@ -148,12 +148,12 @@ onBeforeUnmount(() => {
     </section>
 
     <StateMessage v-if="summary.visits.length === 0" kind="empty" title="아직 다녀온 기록이 없어요"
-      description="다녀왔다면 사진을 올려 이곳의 첫 리뷰를 남겨 보세요.">
-      <RouterLink :to="{ path: '/upload', query: { placeId: place.id } }" class="button button-primary">다녀왔어요 · 기록 남기기</RouterLink>
+      description="다녀왔다면 사진을 올려 이곳의 첫 기록을 남겨 보세요.">
+      <RouterLink :to="{ path: '/upload', query: { placeId: place.id } }" class="button button-primary">다녀왔어요 · 사진 올리기</RouterLink>
     </StateMessage>
 
     <template v-else>
-    <section class="visit-summary" aria-label="내 방문 요약">
+    <section class="visit-summary" aria-label="내 기록 요약">
       <dl class="visit-stats tnum">
         <div><dt>방문</dt><dd>{{ summary.visits.length }}<small>번</small></dd></div>
         <div>
@@ -167,11 +167,11 @@ onBeforeUnmount(() => {
     </section>
 
     <div class="feed-head">
-      <h2 class="section-title">내 리뷰 <span class="count tnum">{{ summary.visits.length }}</span></h2>
-      <ListOrderToggle v-if="summary.visits.length > 1" v-model="order" aria-label="리뷰 정렬" />
+      <h2 class="section-title">내 기록 <span class="count tnum">{{ summary.visits.length }}</span></h2>
+      <ListOrderToggle v-if="summary.visits.length > 1" v-model="order" aria-label="기록 정렬" />
     </div>
     <RouterLink :to="{ path: '/upload', query: { placeId: place.id } }" class="again-link press">
-      <Plus :size="18" aria-hidden="true" /> 또 다녀왔어요 · 기록 남기기
+      <Plus :size="18" aria-hidden="true" /> 또 다녀왔어요 · 사진 올리기
     </RouterLink>
     <ol class="visit-feed">
       <li v-for="visit in reviews" :key="visit.id" class="visit-entry">

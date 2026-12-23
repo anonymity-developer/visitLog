@@ -94,7 +94,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
           v-bind="dayProps"
           :class="['mood-cell', { 'has-mood': moodOn(day.id), 'has-visit': visitDays.has(day.id), 'is-today-cell': day.id === today, 'is-selected': day.id === selected }]"
           :style="moodOn(day.id) ? { background: moodOn(day.id)!.tint } : undefined"
-          :aria-label="[dayProps['aria-label'], visitDays.has(day.id) ? '기록 있음' : '', moodOn(day.id) ? `기분 ${moodOn(day.id)!.label}` : ''].filter(Boolean).join(', ')"
+          :aria-label="[dayProps['aria-label'], visitDays.has(day.id) ? '기록 있음' : '', moodOn(day.id) ? `감정 ${moodOn(day.id)!.label}` : ''].filter(Boolean).join(', ')"
           v-on="dayEvents"
         >
           <span class="mood-num">{{ day.label }}</span>
@@ -110,12 +110,12 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       <span class="cell-main">
         <span class="cell-title">
           <template v-if="todayInfo">오늘은 {{ todayInfo.label }}</template>
-          <template v-else>오늘 기분은 어때요?</template>
+          <template v-else>오늘 감정은 어때요?</template>
         </span>
         <span class="cell-sub">
           <template v-if="todayInfo">눌러서 오늘 일기 보기</template>
-          <template v-else-if="todayMood.hasJournal">일기에 기분을 골라 보세요</template>
-          <template v-else>기분을 고르고 한 줄 남겨 보세요</template>
+          <template v-else-if="todayMood.hasJournal">일기에 감정을 골라 보세요</template>
+          <template v-else>감정을 고르고 한 줄 남겨 보세요</template>
         </span>
       </span>
       <ChevronRight class="cell-chevron" :size="20" aria-hidden="true" />

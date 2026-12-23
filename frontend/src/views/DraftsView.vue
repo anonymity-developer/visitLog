@@ -16,6 +16,7 @@ import { draftSummary, draftTitle } from '../composables/draftLabel'
 import { useConfirm } from '../composables/useConfirm'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { useToast } from '../composables/useToast'
+import { ACCEPT_ATTR, MAX_FILE_BYTES, MAX_FILES } from '../composables/uploadLimits'
 import type { Draft, Photo, Place, UploadBatch } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
@@ -104,9 +105,14 @@ async function appendPhotos(event: Event) {
   const files = Array.from(input.files ?? [])
   input.value = ''
   if (!files.length || controlsBusy.value || analysisActive.value) return
-  if (files.length > 20 || files.some((file) => file.size > 10 * 1024 * 1024)
-      || files.reduce((sum, file) => sum + file.size, 0) > 59 * 1024 * 1024) {
-    notice.value = { kind: 'error', text: '한 번에 20장, 장당 10MB, 전체 약 59MB 이하로 골라 주세요.' }
+  const room = MAX_FILES - batchPhotos.value.length
+  if (files.length > room || files.some((file) => file.size > MAX_FILE_BYTES)) {
+    notice.value = {
+      kind: 'error',
+      text: room > 0
+        ? `한 번에 올릴 수 있는 사진은 ${MAX_FILES}장까지예요. ${room}장 이하, 장당 10MB 이하로 골라 주세요.`
+        : `한 번에 올릴 수 있는 사진은 ${MAX_FILES}장까지예요. 더 올리려면 사진 올리기에서 새로 올려 주세요.`,
+    }
     return
   }
   changingPhotos.value = true
@@ -404,6 +410,12 @@ useLeaveGuard(() => dirtyIds.value.size > 0, leaveMessage)
 onBeforeRouteUpdate((to, from) => to.path === from.path || dirtyIds.value.size === 0 || window.confirm(leaveMessage))
 
 onMounted(() => {
+  // Files the upload screen could not send, handed over with the navigation.
+  const skipped: unknown = (window.history.state as { rejected?: unknown } | null)?.rejected
+  if (Array.isArray(skipped) && skipped.length) {
+    notice.value = { kind: 'info', text: `올리지 못한 파일 ${skipped.length}개: ${skipped.join(', ')}` }
+    window.history.replaceState({ ...window.history.state, rejected: undefined }, '')
+  }
   void loadAll()
   void loadPlaces()
   pollingTimer = window.setInterval(() => {
@@ -430,23 +442,26 @@ onBeforeUnmount(() => {
   <StateMessage
     v-else-if="state === 'not-found'"
     kind="empty"
-    title="업로드를 찾을 수 없어요"
-    description="삭제됐거나 다른 사용자의 업로드일 수 있어요. 오른쪽 위 사용자를 확인해 주세요."
+    title="올린 사진을 찾을 수 없어요"
+    description="삭제됐거나 다른 사용자가 올린 사진일 수 있어요. 오른쪽 위 사용자를 확인해 주세요."
   >
-    <RouterLink to="/upload" class="button">기록 남기기로</RouterLink>
+    <RouterLink to="/upload" class="button">사진 올리기로</RouterLink>
   </StateMessage>
   <StateMessage v-else-if="state === 'error'" kind="error" title="초안을 불러오지 못했어요" :description="loadError" @retry="loadAll" />
 
   <template v-else>
-    <section v-if="batch" class="panel" aria-labelledby="analysis-title">
-      <div class="draft-analysis-head">
-        <h2 id="analysis-title" class="panel-title">사진 분석</h2>
-        <label class="button button-small draft-add-photos">
-          <input type="file" class="sr-only" multiple accept="image/jpeg,image/png"
-            :disabled="analysisActive || analysisStarting || controlsBusy || readingBatch || busyIds.size > 0" @change="appendPhotos" />
-          {{ changingPhotos ? '처리 중…' : '사진 추가' }}
-        </label>
+    <section v-if="batch" class="draft-section" aria-labelledby="analysis-title">
+      <div class="section-bar">
+        <h2 id="analysis-title" class="section-title">사진 분석</h2>
+        <div class="section-bar-actions">
+          <label class="button button-small draft-add-photos">
+            <input type="file" class="sr-only" multiple :accept="ACCEPT_ATTR"
+              :disabled="analysisActive || analysisStarting || controlsBusy || readingBatch || busyIds.size > 0" @change="appendPhotos" />
+            {{ changingPhotos ? '처리 중…' : '사진 추가' }}
+          </label>
+        </div>
       </div>
+      <div class="panel">
       <div role="status">
         <strong>{{ analysisStatusLabel[batch.status] }}</strong>
         <p v-if="analysisActive">
@@ -477,11 +492,12 @@ onBeforeUnmount(() => {
         <button v-if="analysisError" type="button" class="link-button" @click="refreshBatch">상태 다시 확인</button>
       </div>
       <p v-if="analysisError" class="small text-error" role="alert">{{ analysisError }}</p>
+      </div>
     </section>
     <NoticeBar :notice="notice" @close="notice = null" />
-    <section v-if="!analysisActive && ungroupedPhotos.length" class="panel">
-      <h2 class="panel-title">아직 묶이지 않은 사진</h2>
-      <div class="ungrouped-photos">
+    <section v-if="!analysisActive && ungroupedPhotos.length" class="draft-section" aria-labelledby="ungrouped-title">
+      <h2 id="ungrouped-title" class="section-title">아직 묶이지 않은 사진 <span class="count tnum">{{ ungroupedPhotos.length }}</span></h2>
+      <div class="panel ungrouped-photos">
         <div v-for="photo in ungroupedPhotos" :key="photo.id">
           <PhotoThumb :url="photo.thumbnailUrl" :alt="photo.fileName" size="sm" />
           <button type="button" class="button button-small" :disabled="controlsBusy || analysisStarting"
@@ -527,7 +543,7 @@ onBeforeUnmount(() => {
       title="남은 초안이 없어요"
       description="사진을 추가하면 기록 초안이 생겨요."
     >
-      <RouterLink to="/upload" class="button">기록 남기기</RouterLink>
+      <RouterLink to="/upload" class="button">사진 올리기</RouterLink>
     </StateMessage>
 
     <nav v-if="drafts.length" ref="draftStrip" class="draft-strip" aria-label="기록 초안 선택">
@@ -577,8 +593,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.draft-analysis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.draft-analysis-head h2 { margin: 0; }
+.draft-section { margin-bottom: 20px; }
+.draft-section > .panel { margin-bottom: 0; }
 .draft-add-photos { position: relative; }
 .draft-add-photos:focus-within { outline: 2px solid var(--primary); }
 .draft-add-photos:has(:disabled) { opacity: .55; }
