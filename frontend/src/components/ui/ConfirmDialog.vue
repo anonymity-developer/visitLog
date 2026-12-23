@@ -30,10 +30,11 @@ function answer(ok: boolean) {
       <h2 id="confirm-title" class="panel-title">{{ pending.title }}</h2>
       <p v-if="pending.description" id="confirm-description">{{ pending.description }}</p>
       <div class="actions">
-        <button type="button" class="button" autofocus @click="answer(false)">취소</button>
+        <button v-if="!pending.noticeOnly" type="button" class="button" autofocus @click="answer(false)">취소</button>
         <button
           type="button"
           class="button"
+          :autofocus="pending.noticeOnly"
           :class="pending.danger === false ? 'button-primary' : 'button-danger'"
           @click="answer(true)"
         >
