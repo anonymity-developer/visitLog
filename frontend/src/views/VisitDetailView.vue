@@ -2,16 +2,11 @@
 import ExternalRating from '../components/ExternalRating.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import { useVisitWeather } from '../composables/useVisitWeather'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { errorMessage, isApiError } from '../api/client'
 import { listPlaces } from '../api/places'
-import { deleteVisit, getVisit, listVisits, retagVisit, updateVisit, updateVisitKeywords } from '../api/visits'
-import KeywordChips from '../components/KeywordChips.vue'
-import BottomSheet from '../components/ui/BottomSheet.vue'
-import { useAiCapabilities } from '../composables/useAiCapabilities'
-import { useToast } from '../composables/useToast'
-import { KEYWORDS, MAX_VISIT_KEYWORDS, sortKeywordCodes, type KeywordCode } from '../types/keywords'
+import { deleteVisit, getVisit, listVisits, updateVisit } from '../api/visits'
 import DeleteVisitDialog from '../components/DeleteVisitDialog.vue'
 import NoticeBar from '../components/NoticeBar.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
@@ -20,6 +15,7 @@ import VisitEditForm from '../components/VisitEditForm.vue'
 import StarScore from '../components/ui/StarScore.vue'
 import { formatLocalDate, formatLocalTime } from '../composables/useDateFilter'
 import { useLeaveGuard } from '../composables/useLeaveGuard'
+import { useToast } from '../composables/useToast'
 import type { Place, Visit } from '../types/api'
 import type { DraftFields, Notice } from '../types/ui'
 
@@ -31,7 +27,7 @@ const visit = ref<Visit | null>(null)
 const state = ref<'loading' | 'ready' | 'not-found' | 'error'>('loading')
 const loadError = ref('')
 const notice = ref<Notice | null>(null)
-const busy = ref<'save' | 'reload' | 'delete' | 'keywords' | 'retag' | null>(null)
+const busy = ref<'save' | 'reload' | 'delete' | null>(null)
 
 const editing = ref(false)
 const dirty = ref(false)
@@ -46,120 +42,6 @@ const editButton = ref<HTMLButtonElement | null>(null)
 const confirmingDelete = ref(false)
 const deleteError = ref('')
 let unmounted = false
-
-const ai = useAiCapabilities()
-const keywordSheet = ref(false)
-const selectedKeywords = ref<KeywordCode[]>([])
-const keywordsFull = computed(() => selectedKeywords.value.length >= MAX_VISIT_KEYWORDS)
-const keywordsChanged = computed(() =>
-  selectedKeywords.value.join() !== sortKeywordCodes((visit.value?.keywords ?? []).map(({ code }) => code)).join(),
-)
-
-/*
- * While the AI picks keywords (QUEUED), re-read the visit every 4 s for about a minute.
- * During a visit edit only the keyword fields are merged so the form keeps its version.
- */
-const POLL_INTERVAL_MS = 4000
-const POLL_LIMIT = 15
-let pollTimer: number | undefined
-let pollCount = 0
-
-function stopPolling() {
-  window.clearTimeout(pollTimer)
-  pollTimer = undefined
-}
-
-function startPolling() {
-  stopPolling()
-  pollCount = 0
-  schedulePoll()
-}
-
-function schedulePoll() {
-  if (unmounted || !ai.value.keywords || visit.value?.keywordStatus !== 'QUEUED' || pollCount >= POLL_LIMIT) {
-    pollTimer = undefined
-    return
-  }
-  pollTimer = window.setTimeout(async () => {
-    pollCount += 1
-    const requestedWith = visit.value
-    try {
-      const latest = await getVisit(props.visitId)
-      if (unmounted || !visit.value) return
-      // A save or reload that finished while this poll was in flight is newer; never roll it back.
-      if (visit.value !== requestedWith || latest.version < visit.value.version) {
-        schedulePoll()
-        return
-      }
-      if (editing.value || busy.value) {
-        visit.value = { ...visit.value, keywords: latest.keywords, keywordStatus: latest.keywordStatus }
-      } else {
-        visit.value = latest
-      }
-    } catch {
-      // Try again on the next tick; the page keeps the last known keywords.
-    }
-    schedulePoll()
-  }, POLL_INTERVAL_MS)
-}
-
-watch(() => [visit.value?.keywordStatus, ai.value.keywords] as const, ([status, enabled]) => {
-  if (status === 'QUEUED' && enabled && pollTimer === undefined) startPolling()
-  else if (status !== 'QUEUED') stopPolling()
-})
-
-function openKeywordSheet() {
-  if (!visit.value) return
-  selectedKeywords.value = sortKeywordCodes(visit.value.keywords?.map(({ code }) => code) ?? [])
-  keywordSheet.value = true
-}
-
-function toggleKeyword(code: KeywordCode) {
-  const chosen = selectedKeywords.value
-  if (chosen.includes(code)) selectedKeywords.value = chosen.filter((item) => item !== code)
-  else if (!keywordsFull.value) selectedKeywords.value = sortKeywordCodes([...chosen, code])
-}
-
-async function saveKeywords() {
-  if (!visit.value || busy.value) return
-  busy.value = 'keywords'
-  try {
-    visit.value = await updateVisitKeywords(visit.value.id, visit.value.version, selectedKeywords.value)
-    keywordSheet.value = false
-    toast.show('키워드를 저장했어요')
-  } catch (error) {
-    if (isApiError(error, 'VERSION_CONFLICT')) {
-      busy.value = null
-      if (await reloadLatest()) {
-        selectedKeywords.value = sortKeywordCodes(visit.value?.keywords?.map(({ code }) => code) ?? [])
-        toast.show('다른 곳에서 바뀌어 최신 키워드를 불러왔어요. 다시 골라 주세요.', 'error', 3200)
-      }
-    } else if (isApiError(error, 'NOT_FOUND')) {
-      keywordSheet.value = false
-      showNotFound()
-    } else toast.show(errorMessage(error), 'error')
-  } finally {
-    busy.value = null
-  }
-}
-
-async function retag() {
-  if (!visit.value || busy.value) return
-  busy.value = 'retag'
-  try {
-    visit.value = await retagVisit(visit.value.id)
-    toast.show('AI가 키워드를 다시 고르고 있어요')
-    startPolling()
-  } catch (error) {
-    if (isApiError(error, 'AI_DISABLED')) {
-      ai.value = { ...ai.value, keywords: false }
-      toast.show('지금은 AI 분류를 쓸 수 없어요', 'error')
-    } else if (isApiError(error, 'NOT_FOUND')) showNotFound()
-    else toast.show(errorMessage(error), 'error')
-  } finally {
-    busy.value = null
-  }
-}
 
 const previousVisits = ref<Visit[]>([])
 watch(() => visit.value?.place?.id, async (placeId, _, onCleanup) => {
@@ -308,10 +190,7 @@ async function remove() {
 useLeaveGuard(() => dirty.value, '저장하지 않은 기록 변경이 있어요. 이 화면을 떠날까요?')
 
 onMounted(load)
-onBeforeUnmount(() => {
-  unmounted = true
-  stopPolling()
-})
+onBeforeUnmount(() => (unmounted = true))
 </script>
 
 <template>
@@ -389,58 +268,6 @@ onBeforeUnmount(() => {
       <ExternalRating v-if="visit.place" :place="visit.place" />
     </section>
 
-    <section class="panel keyword-panel" aria-labelledby="keyword-title">
-      <div class="keyword-head">
-        <h2 id="keyword-title" class="panel-title">키워드</h2>
-        <div class="keyword-actions">
-          <button
-            v-if="ai.keywords"
-            type="button"
-            class="button button-small"
-            :disabled="busy !== null || editing || visit.keywordStatus === 'QUEUED'"
-            @click="retag"
-          >
-            {{ busy === 'retag' ? '요청 중…' : 'AI로 다시 분류' }}
-          </button>
-          <button type="button" class="button button-small button-tonal" :disabled="busy !== null || editing" @click="openKeywordSheet">
-            키워드 수정
-          </button>
-        </div>
-      </div>
-      <KeywordChips v-if="visit.keywords?.length" :items="visit.keywords" marker />
-      <p v-if="visit.keywordStatus === 'QUEUED'" class="keyword-hint" role="status">
-        <span class="spinner" aria-hidden="true"></span> 사진으로 키워드를 고르는 중이에요
-      </p>
-      <p v-else-if="visit.keywordStatus === 'FAILED' && !visit.keywords?.length" class="keyword-hint">
-        키워드를 고르지 못했어요. 직접 골라 주세요.
-      </p>
-      <p v-else-if="!visit.keywords?.length" class="keyword-hint">아직 키워드가 없어요. 직접 골라 보세요.</p>
-      <p v-if="editing" class="keyword-hint small">방문 수정을 마친 뒤 키워드를 바꿀 수 있어요.</p>
-    </section>
-
-    <BottomSheet v-model:open="keywordSheet" title="키워드 수정" :description="`최대 ${MAX_VISIT_KEYWORDS}개까지 고를 수 있어요.`">
-      <p class="keyword-count tnum" aria-live="polite">{{ selectedKeywords.length }} / {{ MAX_VISIT_KEYWORDS }}</p>
-      <div class="keyword-grid">
-        <button
-          v-for="keyword in KEYWORDS"
-          :key="keyword.code"
-          type="button"
-          class="keyword-toggle"
-          :aria-pressed="selectedKeywords.includes(keyword.code)"
-          :disabled="busy !== null || (keywordsFull && !selectedKeywords.includes(keyword.code))"
-          @click="toggleKeyword(keyword.code)"
-        >
-          <span aria-hidden="true">{{ keyword.icon }}</span> {{ keyword.label }}
-        </button>
-      </div>
-      <template #footer>
-        <button type="button" class="button" :disabled="busy === 'keywords'" @click="keywordSheet = false">취소</button>
-        <button type="button" class="button button-primary" :disabled="busy !== null || !keywordsChanged" @click="saveKeywords">
-          {{ busy === 'keywords' ? '저장 중…' : '저장' }}
-        </button>
-      </template>
-    </BottomSheet>
-
     <section class="panel">
       <h2 class="panel-title">사진 {{ visit.photos.length }}장</h2>
       <div class="thumb-grid thumb-grid-lg">
@@ -473,24 +300,3 @@ onBeforeUnmount(() => {
     />
   </template>
 </template>
-
-<style scoped>
-.keyword-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.keyword-head .panel-title { margin: 0; }
-.keyword-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.keyword-panel :deep(.kw-chip) { padding: 4px 12px; font-size: 14px; }
-.keyword-hint { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: var(--text-3); font-size: 14px; }
-.keyword-hint .spinner { flex: none; width: 14px; height: 14px; border-width: 2px; }
-.keyword-count { margin: 0 0 10px; color: var(--text-3); font-size: 14px; font-weight: 600; }
-.keyword-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.keyword-toggle {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 14px;
-  border: 0; border-radius: 999px; background: var(--fill); color: var(--text-2);
-  font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer;
-  transition: background-color 0.15s, color 0.15s, transform 0.12s;
-}
-.keyword-toggle:not(:disabled):active { transform: scale(0.96); }
-.keyword-toggle[aria-pressed="true"] { background: var(--text); color: #fff; }
-.keyword-toggle:disabled { color: var(--text-4); cursor: default; }
-.keyword-toggle[aria-pressed="true"]:disabled { color: #fff; opacity: 0.6; }
-</style>

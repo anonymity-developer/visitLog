@@ -42,8 +42,9 @@ public class VisitController {
                                        @RequestParam(name = "from", required = false) String from,
                                        @RequestParam(name = "to", required = false) String to,
                                        @RequestParam(name = "dates", required = false) String dates,
-                                       @RequestParam(name = "q", required = false) String q) {
-        return visits.page(user, PageQuery.parse(order, limit), cursor, from, to, dates, q);
+                                       @RequestParam(name = "q", required = false) String q,
+                                       @RequestParam(name = "ai", defaultValue = "true") boolean ai) {
+        return visits.page(user, PageQuery.parse(order, limit), cursor, from, to, dates, q, ai);
     }
 
     @GetMapping("/map")

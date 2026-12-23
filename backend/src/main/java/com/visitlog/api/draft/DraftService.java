@@ -396,7 +396,7 @@ public class DraftService {
                         .param("n", draft.note(), Types.VARCHAR)
                         .param("rating", draft.rating(), Types.INTEGER)
                         .param("now", Inputs.nowUtc()));
-                // Keyword classification is queued with the visit; the worker calls the model later, outside this tx.
+                // AI search indexing is queued with the visit; the worker calls the model later, outside this tx.
                 tagging.queueNew(id);
                 record Link(long photoId, int order) {
                 }

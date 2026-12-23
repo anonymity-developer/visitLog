@@ -197,18 +197,26 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 - 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
 - `GET /api/v1/places/external-ratings/capabilities`는 `{googleMaps}`를 돌려준다. 방문 상세에서 명시적으로 요청하는 `GET /api/v1/places/{id}/external-rating`은 사용자가 저장한 장소명과 좌표를 기준으로 Google Places에서 명확한 후보 하나(정규화한 이름 일치, 50m 이내)를 찾았을 때 `{rating,count,sourceUrl}`를 돌려준다. 결과가 없거나 애매하면 `204`다. 외부 평점은 저장하거나 내 별점과 함께 계산하지 않는다. 지도 화면에는 이 평점을 표시하지 않는다. 지도 화면은 `GET /visits/map`의 방문별 `rating`(내 별점)으로 장소별 평균을 보여 주고, 카카오에서 가져온 장소는 `place.providerUrl`로 카카오맵 장소 페이지를 연결한다. 지도 화면의 위치 검색은 `GET /places/search`(`mode=keyword|address`, `draftId` 없음)를 지도 이동에만 쓰고 장소를 저장하지 않는다.
 
-### AI 키워드 분류·검색·일기 초안
+### AI 검색·일기 초안
 
-외부 호출은 SSAFY GMS 프록시의 Gemini Interactions API(`visitlog.ai.endpoint`, 기본 `https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/interactions`, 모델 `gemini-3.8-flash`, `store:false`)를 쓴다. 키는 환경 변수 `GMS_KEY`를 `VISITLOG_AI_API_KEY`로 넘기고, `VISITLOG_AI_ENABLED=true`일 때만 호출한다. 외부 호출은 DB 트랜잭션 밖에서 실행하고, 로그에는 상태 코드만 남긴다.
+외부 호출은 SSAFY GMS 프록시의 Gemini Interactions API(`visitlog.ai.endpoint`, 기본 `https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/interactions`, 모델 `gemini-3.8-flash`, `store:false`)와 임베딩 API(`visitlog.ai.embedding.endpoint`, 기본 `.../v1beta/models/gemini-embedding-2:embedContent`, 768차원)를 쓴다. GMS는 `gemini-embedding-001`을 지원하지 않는다. 키는 환경 변수 `GMS_KEY`를 `VISITLOG_AI_API_KEY`로 넘기고, `VISITLOG_AI_ENABLED=true`일 때만 호출한다. 벡터 검색만 끄려면 `VISITLOG_AI_EMBEDDING_ENABLED=false`. 외부 호출은 DB 트랜잭션 밖에서 실행하고, 로그에는 상태 코드만 남긴다.
 
-- **고정 키워드.** `restaurant`(맛집), `cafe`(카페), `dessert`(디저트), `bar`(술집), `sea`(바다), `mountain`(산), `nature`(공원·자연), `night_view`(야경), `exhibition`(전시·박물관), `heritage`(역사·문화), `street`(거리·골목), `shopping`(쇼핑), `performance`(공연·축제), `activity`(액티비티), `stay`(숙소), `pet`(반려동물). 방문 하나에 최대 3개다.
-- **방문 객체 확장.** `Visit`에 `keywords: [{code, source}]`(`source`는 `AI`|`USER`, 코드 순서는 키워드 목록 순)와 `keywordStatus`(`QUEUED`|`DONE`|`FAILED`|`SKIPPED`|`null`)를 추가한다. `null`은 아직 분류 대상에 오르지 않은 방문이다.
-- **자동 분류.** 초안을 확정하면 같은 트랜잭션에서 분류 대기 행을 만든다. 워커는 분류 대기 행이 없는 기존 방문도 차례로 대기열에 넣는다. 서버에서 AI를 켜는 것이 모든 사용자의 확정 방문 썸네일을 분류용으로 외부에 보내는 데 대한 운영자 결정이며, 사용자별 동의 설정은 아직 없다(데모 서버는 합성·공개 샘플만 사용). 방문 사진 썸네일(EXIF 없음) 최대 4장과 장소명을 보내 키워드를 받고 `AI` 키워드만 교체한다. `USER` 키워드가 있는 방문은 분류하지 않는다(`SKIPPED`). 사진·썸네일이 없으면 `SKIPPED`, 실패는 5초·60초 뒤 재시도하고 3회째에 `FAILED`다. AI가 꺼져 있으면 대기 상태로 남는다.
-- `GET /api/v1/ai/capabilities`는 `{keywords, journalDraft}`를 돌려준다. 둘 다 AI 사용 가능 여부다.
-- `PUT /api/v1/visits/{id}/keywords`에 `{version, keywords:[code]}`(0~3개, 중복 불가, 목록 밖 코드는 `400`)를 보내면 모두 `USER`로 저장하고 방문 버전을 올려 갱신된 방문을 돌려준다. 빈 배열도 사용자의 선택으로 저장하며(분류 상태 `SKIPPED`), 버전 충돌은 `409`다.
-- `POST /api/v1/visits/{id}/keywords/retag`는 키워드를 모두 지우고 분류를 다시 대기열에 넣은 뒤 방문을 `202`로 돌려준다. AI가 꺼져 있으면 `503 AI_DISABLED`다.
-- **검색.** `GET /api/v1/visits/page`와 `GET /api/v1/journals/page`는 선택적인 `q`(앞뒤 공백 제거 후 1~50자, 넘으면 `400`)를 받는다. 커서는 `q`까지 같은 조건에서만 유효하다. `GET /api/v1/search/interpret?q=`는 `{keywords:[code]}`를 돌려준다. 해석 순서는 ① 키워드 표시명·동의어 사전(2자 이상은 부분 일치, 1자 동의어는 공백으로 나눈 단어와 정확히 일치, 영문 동의어는 영단어 전체가 일치) ② 사전 결과가 없고 AI를 쓸 수 있으면 Gemini 분류(최대 3개) ③ 결과를 메모리에 10분 캐시한다. AI 실패는 빈 키워드로 처리하고 30초 동안 캐시한다. 같은 검색어의 동시 해석은 한 번만 호출하고, 검색 해석 호출은 서버 전체에서 1분에 30회로 제한한다(넘으면 사전·글자 검색만). 검색 해석 타임아웃은 8초다.
-  - 방문은 장소명·메모·동행이 `q`를 포함하거나, 해석된 키워드 중 하나를 가지면 결과에 든다.
-  - 일기는 제목·본문이 `q`를 포함하거나, 그날 해석된 키워드를 가진 내 확정 방문이 있으면 결과에 든다.
-  - 날짜 필터·정렬과 함께 쓸 수 있고, `dates=unknown`과도 함께 쓸 수 있다.
-- **일기 초안.** `POST /api/v1/journals/{localDate}/draft`는 그날 내 확정 방문(시각순)의 장소명·시각·키워드·별점·메모와 날씨, 저장된 일기의 기분을 보내 `{title, body}`(제목 40자, 본문 1,000자 이내)를 돌려준다. 저장하지 않는다. 동행 필드의 이름은 보내지 않고 "동행 있음"으로만 알린다. 메모는 원문(방문당 500자까지)을 보내므로 메모에 적은 내용은 외부로 나간다. 하루 일기 화면의 초안 버튼 아래에 이를 알린다. 그날 방문이 없으면 `422 NO_VISITS`, AI가 꺼져 있으면 `503 AI_DISABLED`, 사용자당 1분에 5회를 넘으면 `429 AI_RATE_LIMITED`, 공급자 실패는 `502 AI_UNAVAILABLE`이다.
+- **숨은 검색 색인(V15).** 초안을 확정하면 같은 트랜잭션에서 색인 대기 행(`visit_tagging`)을 만든다. 워커는 대기 행이 없는 기존 방문도 차례로 넣는다. 방문 수정에서 장소나 메모가 바뀌면 다시 대기열에 넣는다(별점·날짜·동행만 바뀌면 그대로).
+  - 워커는 사진 썸네일(EXIF 없음) 최대 4장, 장소명, 메모를 Gemini에 보내 검색 태그 5~10개와 한두 문장 설명을 받는다. 동행·파일 이름·좌표는 보내지 않는다. 태그는 소문자·앞뒤 공백 제거·중복 제거 후 20자 이하만 최대 10개를 `visit_search_tag`에, 설명(200자)은 `visit_search_doc`에 저장한다.
+  - 이어서 `장소: …/태그: …/설명: …` 문서를 `RETRIEVAL_DOCUMENT`로 임베딩해 단위 벡터(float32 리틀 엔디언)와 모델 이름을 `visit_search_doc`에 저장한다. 메모 원문과 동행은 이 문서에 넣지 않는다. 임베딩만 실패하면 태그는 저장하고 벡터는 비운다(`DONE`). 다음 색인 때 다시 만든다.
+  - 사진·장소명·메모가 모두 없으면 `SKIPPED`, Gemini 실패는 5초·60초 뒤 재시도하고 3회째에 `FAILED`다. AI가 꺼져 있으면 대기 상태로 남는다. 서버에서 AI를 켜는 것이 확정 방문의 썸네일·장소명·메모를 외부에 보내는 데 대한 운영자 결정이며, 사용자별 동의 설정은 아직 없다(데모 서버는 합성·공개 샘플만 사용).
+  - 태그와 설명은 화면과 `Visit` 응답에 보이지 않는다. 검색과 일기 초안에만 쓴다.
+- `GET /api/v1/ai/capabilities`는 `{search, vectorSearch, journalDraft}`를 돌려준다. `vectorSearch`는 AI와 임베딩 설정이 모두 켜져 있을 때 true다.
+- **검색.** `GET /api/v1/visits/page`와 `GET /api/v1/journals/page`는 선택적인 `q`(앞뒤 공백 제거 후 1~50자, 넘으면 `400`)를 받는다. 커서는 `q`까지 같은 조건에서만 유효하다.
+  - 방문 검색은 관련도 순이다. 한 방문은 가장 높은 단계에 한 번만 나온다.
+    1. 장소명·메모·동행이 `q`를 포함
+    2. AI 태그가 `q`를 포함
+    3. AI 연관어(Gemini가 `q`를 넓힌 최대 10개, 예: 햄버거 → 버거·피자·치킨·패스트푸드) 중 하나를 태그·장소명·메모가 포함. 동행은 보지 않는다.
+    4. `q`의 `RETRIEVAL_QUERY` 임베딩과 방문 문서 임베딩(같은 모델)의 코사인 유사도가 `visitlog.ai.embedding.min-similarity`(기본 0.60) 이상이고, 그 검색어의 최고 점수에서 `relative-margin`(기본 0.05) 이내, 최대 30건
+  - 1~3단계 안은 요청한 날짜 정렬(`order`), 4단계는 유사도 내림차순이다. 날짜 필터와 `dates=unknown`을 함께 쓸 수 있다. 검색 결과는 전체 최대 200건이고, 커서는 이 순위의 위치를 담는다.
+  - `ai=false`(기본 `true`)는 1·2단계만으로 모델을 부르지 않고 바로 답한다. 화면은 이 결과를 먼저 보여 주고 전체 결과로 바꾼다. 1·2단계는 두 응답에서 같은 순서로 맨 앞에 온다. 커서는 같은 `ai` 값에서만 유효하다.
+  - **검색어 해석 저장(V16).** 연관어(온도 0)와 검색어 임베딩은 성공한 부분만 `search_interpretation`에 검색어(앞뒤 공백 제거, 소문자) 기준으로 저장해 계속 쓴다. 같은 검색어는 서버를 재시작해도 같은 연관어·벡터로 찾고, 설정한 모델이 바뀐 부분만 다시 묻는다. 사용자 ID는 저장하지 않고 화면에 보이지 않는다. 결과가 바뀌는 것은 기록이 새로 색인될 때뿐이다.
+  - 없는 부분은 두 호출을 병렬로 보낸다(각 8초 제한). 조회 결과는 메모리에도 10분 캐시하고, 실패한 부분은 저장하지 않고 30초만 비워 둔다. 같은 검색어의 동시 해석은 한 번만 호출하고, 모델 호출은 서버 전체에서 1분에 30회로 제한한다(넘으면 저장된 부분과 1·2단계만). AI가 꺼져 있거나 실패해도 검색은 `200`이다.
+  - 일기 검색은 제목·본문이 `q`를 포함하는 일기다(날짜 정렬, 기존 커서).
+  - `GET /api/v1/search/interpret?q=`는 `{terms:[string], vector:boolean}`로 AI가 더한 연관어와 벡터 사용 여부를 돌려준다. 타임라인 검색 안내 문구에 쓴다.
+- **일기 초안.** `POST /api/v1/journals/{localDate}/draft`는 그날 내 확정 방문(시각순)의 장소명·시각·AI 태그(방문당 5개)·별점·메모와 날씨, 저장된 일기의 기분을 보내 `{title, body}`(제목 40자, 본문 1,000자 이내)를 돌려준다. 저장하지 않는다. 동행 필드의 이름은 보내지 않고 "동행 있음"으로만 알린다. 메모는 원문(방문당 500자까지)을 보내므로 메모에 적은 내용은 외부로 나간다. 하루 일기 화면의 초안 버튼 아래에 이를 알린다. 그날 방문이 없으면 `422 NO_VISITS`, AI가 꺼져 있으면 `503 AI_DISABLED`, 사용자당 1분에 5회를 넘으면 `429 AI_RATE_LIMITED`, 공급자 실패는 `502 AI_UNAVAILABLE`이다.

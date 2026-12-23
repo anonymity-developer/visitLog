@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { BookOpen, ChevronRight, MapPin, PenLine, Search, Users } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { getJournal, moodFor, type Journal } from '../api/journals'
 import { listVisitPage, type VisitOrder } from '../api/visits'
 import DateFilterBar from '../components/DateFilterBar.vue'
 import FeedFooter from '../components/FeedFooter.vue'
-import KeywordChips from '../components/KeywordChips.vue'
 import ListOrderToggle from '../components/ListOrderToggle.vue'
 import PhotoThumb from '../components/PhotoThumb.vue'
 import SearchBar from '../components/SearchBar.vue'
@@ -14,7 +13,7 @@ import StateMessage from '../components/StateMessage.vue'
 import WeatherLabel from '../components/WeatherLabel.vue'
 import StarScore from '../components/ui/StarScore.vue'
 import { useCursorFeed } from '../composables/useCursorFeed'
-import { formatDayHeading, formatKoreanTime, useDateFilter } from '../composables/useDateFilter'
+import { formatDayHeading, formatKoreanTime, formatLocalDate, useDateFilter } from '../composables/useDateFilter'
 import { useSearchQuery } from '../composables/useSearchQuery'
 import { useVisitWeather } from '../composables/useVisitWeather'
 import type { Visit } from '../types/api'
@@ -39,9 +38,32 @@ const { items: visits, initialLoading, loadingMore, error, hasMore, sentinel, re
     }, signal)
   },
 })
-const weather = useVisitWeather(() => visits.value.map(({ id }) => id), { appendOnly: true })
+/*
+ * A search first asks without AI (content text and stored tags, a few ms) and shows that while the full,
+ * AI-ranked answer is on its way. Those matches rank first in the full answer too, so the list only grows below.
+ */
+const quick = shallowRef<Visit[]>([])
+watch([q, order, filter.from, filter.to], async (_, __, onCleanup) => {
+  quick.value = []
+  if (!q.value || invalidRange.value) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const page = await listVisitPage({
+      ...filter.query.value, order: order.value, dates: 'all', limit: 20, q: q.value, ai: false,
+    }, controller.signal)
+    if (!controller.signal.aborted) quick.value = page.items
+  } catch {
+    // The full answer still arrives; the quick one only fills the wait.
+  }
+}, { immediate: true })
+const aiPending = computed(() => !!q.value && initialLoading.value)
+const shown = computed(() => (aiPending.value ? quick.value : visits.value))
+const weather = useVisitWeather(() => shown.value.map(({ id }) => id), { appendOnly: true })
 
+// Search results come ranked by relevance, so they stay one list instead of being grouped by date.
 const groups = computed(() => {
+  if (q.value) return shown.value.length ? [{ date: null, items: shown.value }] : []
   const byDate = new Map<string | null, Visit[]>()
   for (const visit of visits.value) {
     const list = byDate.get(visit.localDate)
@@ -89,19 +111,20 @@ function showDayOnMap(date: string) {
   <!-- The tab bar names the screen, so the title is for screen readers only. -->
   <h1 class="sr-only">타임라인</h1>
   <DateFilterBar link-to="/map" class="list-filter" />
-  <SearchBar placeholder="장소, 메모, 동행, 키워드로 찾기">
+  <SearchBar placeholder="장소, 메모, 동행, 음식 등으로 찾기" ai>
     <RouterLink to="/upload" class="button button-small button-primary">기록 남기기</RouterLink>
     <ListOrderToggle v-model="order" aria-label="기록 정렬" />
   </SearchBar>
 
   <StateMessage v-if="invalidRange" kind="empty" title="날짜 범위를 확인해 주세요" />
-  <StateMessage v-else-if="initialLoading" kind="loading" title="기록을 불러오는 중이에요" />
+  <StateMessage v-else-if="initialLoading && !(aiPending && quick.length)" kind="loading"
+    :title="q ? '기록을 찾는 중이에요' : '기록을 불러오는 중이에요'" />
   <StateMessage v-else-if="error && !visits.length" kind="error" title="기록을 불러오지 못했어요" :description="error" @retry="reset" />
   <StateMessage
     v-else-if="groups.length === 0 && q"
     kind="empty"
     :title="`‘${q}’에 맞는 기록이 없어요`"
-    description="다른 단어나 키워드로 찾아 보세요."
+    description="다른 단어로 찾아 보세요."
   />
   <StateMessage
     v-else-if="groups.length === 0"
@@ -118,7 +141,8 @@ function showDayOnMap(date: string) {
       :key="group.date ?? 'undated'"
       class="day"
     >
-      <header class="day-header">
+      <h2 v-if="q" class="sr-only">검색 결과</h2>
+      <header v-else class="day-header">
         <h2 class="tnum">{{ formatDayHeading(group.date) }}</h2>
         <!-- Several days: open one day. One day: its map (the journal card sits below the list). -->
         <button v-if="group.date && singleDay" type="button" class="day-action" @click="showDayOnMap(group.date)">
@@ -128,7 +152,7 @@ function showDayOnMap(date: string) {
           <Search :size="14" aria-hidden="true" /> 자세히 보기
         </button>
       </header>
-      <p v-if="group.date === null" class="hint">날짜를 모르는 기록이에요. 기록을 열어 날짜를 넣을 수 있어요.</p>
+      <p v-if="!q && group.date === null" class="hint">날짜를 모르는 기록이에요. 기록을 열어 날짜를 넣을 수 있어요.</p>
 
       <ul class="cell-list">
         <li v-for="visit in group.items" :key="visit.id">
@@ -140,11 +164,10 @@ function showDayOnMap(date: string) {
             <span class="cell-main">
               <span class="cell-title" :class="{ 'is-unknown': !visit.place }">{{ visit.place?.name ?? '장소 미정' }}</span>
               <span class="cell-sub tnum">
-                {{ formatKoreanTime(visit.localTime) }} · 사진 {{ visit.photos.length }}장
+                <template v-if="q">{{ formatLocalDate(visit.localDate) }} · </template>{{ formatKoreanTime(visit.localTime) }} · 사진 {{ visit.photos.length }}장
                 <template v-if="visit.place && visit.place.latitude === null"> · 좌표 없음</template>
               </span>
-              <span v-if="visit.companion || weather[visit.id] || visit.keywords?.length" class="cell-extra">
-                <KeywordChips v-if="visit.keywords?.length" :items="visit.keywords" :limit="3" />
+              <span v-if="visit.companion || weather[visit.id]" class="cell-extra">
                 <span v-if="visit.companion"><Users :size="12" aria-hidden="true" /> {{ visit.companion }}</span>
                 <WeatherLabel v-if="weather[visit.id]" :weather="weather[visit.id]" />
               </span>
@@ -158,7 +181,10 @@ function showDayOnMap(date: string) {
       </ul>
     </li>
   </ol>
-  <div v-if="hasMore" ref="sentinel">
+  <p v-if="aiPending && quick.length" class="search-pending" role="status">
+    <span class="spinner" aria-hidden="true"></span> AI가 비슷한 기록을 더 찾는 중이에요
+  </p>
+  <div v-if="hasMore && !aiPending" ref="sentinel">
     <FeedFooter :loading="loadingMore" :error="error" @load="loadMore" />
   </div>
 
@@ -198,6 +224,8 @@ function showDayOnMap(date: string) {
 .is-unknown { color: var(--text-3); font-style: normal; }
 
 .day-journal { margin-top: 24px; }
+.search-pending { display: flex; align-items: center; gap: 8px; margin: 14px 2px 0; color: var(--text-3); font-size: 14px; }
+.search-pending .spinner { flex: none; width: 14px; height: 14px; border-width: 2px; }
 .day-journal-head { margin: 0 2px 10px; font-size: 17px; font-weight: 700; }
 .day-journal-card { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: var(--r-card); background: var(--card); color: var(--text); text-decoration: none; }
 .day-journal-mood { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 16px; background: var(--fill); font-size: 22px; }

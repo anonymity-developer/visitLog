@@ -165,18 +165,31 @@ class MigrationTest extends ApiTestSupport {
     }
 
     @Test
-    void v14KeepsOneKeywordRowPerVisitAndKeywordAndOneQueueRowPerVisit() throws Exception {
-        long visit = confirmedVisit(USER_A, "v14", 1, "2026-01-02", null, null).get("id").asLong();
+    void v15KeepsOneTagRowPerVisitAndTagAndOneSearchDocAndQueueRowPerVisit() throws Exception {
+        long visit = confirmedVisit(USER_A, "v15", 1, "2026-01-02", null, null).get("id").asLong();
         assertThat(countRows("SELECT COUNT(*) FROM visit_tagging WHERE status = 'QUEUED'")).isEqualTo(1);
-        jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (:v, 'sea', 'AI')").param("v", visit).update();
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (:v, 'sea', 'USER')")
+        assertThat(countRows("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name) = 'visit_keyword'"))
+                .isZero();
+        LocalDateTime now = LocalDateTime.of(2026, 1, 1, 0, 0);
+        jdbc.sql("INSERT INTO visit_search_tag (visit_id, tag) VALUES (:v, '피자')").param("v", visit).update();
+        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_search_tag (visit_id, tag) VALUES (:v, '피자')")
                 .param("v", visit).update()).isInstanceOf(DuplicateKeyException.class);
+        jdbc.sql("INSERT INTO visit_search_doc (visit_id, description, embedding_model, embedding, updated_at) "
+                + "VALUES (:v, NULL, NULL, NULL, :now)").param("v", visit).param("now", now).update();
+        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_search_doc (visit_id, updated_at) VALUES (:v, :now)")
+                .param("v", visit).param("now", now).update()).isInstanceOf(DuplicateKeyException.class);
         assertThatThrownBy(() -> jdbc.sql("""
                 INSERT INTO visit_tagging (visit_id, status, attempts, next_attempt_at, updated_at)
                 VALUES (:v, 'QUEUED', 0, :now, :now)
-                """).param("v", visit).param("now", LocalDateTime.of(2026, 1, 1, 0, 0)).update())
+                """).param("v", visit).param("now", now).update())
                 .isInstanceOf(DuplicateKeyException.class);
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (-1, 'sea', 'AI')")
+        assertThatThrownBy(() -> jdbc.sql("INSERT INTO visit_search_tag (visit_id, tag) VALUES (-1, '피자')")
                 .update()).isInstanceOf(DataIntegrityViolationException.class);
+
+        // Deleting the visit removes its index rows.
+        deleteVisit(USER_A, visit, 0).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .status().isNoContent());
+        assertThat(countRows("SELECT COUNT(*) FROM visit_search_tag")).isZero();
+        assertThat(countRows("SELECT COUNT(*) FROM visit_search_doc")).isZero();
     }
 }

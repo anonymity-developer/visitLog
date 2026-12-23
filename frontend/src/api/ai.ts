@@ -1,7 +1,7 @@
-import type { AiCapabilities, JournalDraft, SearchInterpretation } from '../types/keywords'
+import type { AiCapabilities, JournalDraft, SearchInterpretation } from '../types/ai'
 import { apiRequest } from './client'
 
-const DISABLED: AiCapabilities = { keywords: false, journalDraft: false }
+const DISABLED: AiCapabilities = { search: false, vectorSearch: false, journalDraft: false }
 let capabilities: Promise<AiCapabilities> | null = null
 
 /** AI availability, fetched once per session. A failed check hides AI controls and is retried next call. */

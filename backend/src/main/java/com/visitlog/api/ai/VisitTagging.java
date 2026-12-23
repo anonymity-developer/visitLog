@@ -1,11 +1,11 @@
 package com.visitlog.api.ai;
 
+import java.sql.Types;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -20,10 +20,12 @@ import com.visitlog.api.common.Inputs;
 import com.visitlog.api.photo.PhotoStorage;
 
 /**
- * Keyword classification queue ({@code visit_tagging}, one row per visit). A claim sets a random
+ * AI search indexing queue ({@code visit_tagging}, one row per visit). The worker asks the model for hidden search
+ * tags and a scene description, embeds them, and stores the result in {@code visit_search_tag} and
+ * {@code visit_search_doc}. A claim sets a random
  * {@code claim_token} and pushes {@code next_attempt_at} out by a lease; every later write is guarded by that token,
  * so a worker whose lease expired (or whose row was reset by the user) cannot overwrite newer results.
- * The model call runs outside any transaction. USER keywords are never replaced.
+ * Model calls run outside any transaction.
  */
 @Component
 public class VisitTagging {
@@ -98,7 +100,7 @@ public class VisitTagging {
     // ------------------------------------------------------------------ worker
 
     /**
-     * One worker tick: backfill rows for visits that have none, then classify at most one due visit.
+     * One worker tick: backfill rows for visits that have none, then index at most one due visit.
      * Does nothing while AI is unavailable, so rows stay QUEUED. Returns whether a visit was claimed.
      */
     public boolean runOnce() {
@@ -157,39 +159,71 @@ public class VisitTagging {
 
     void process(Claim claim) {
         try {
-            record Target(long userId, String placeName) {
+            record Target(long userId, String placeName, String note) {
             }
             Optional<Target> target = jdbc.sql("""
-                            SELECT v.user_id, p.name FROM visit v
+                            SELECT v.user_id, p.name, v.note FROM visit v
                             LEFT JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
                             WHERE v.id = :v
                             """)
                     .param("v", claim.visitId())
-                    .query((rs, n) -> new Target(rs.getLong(1), rs.getString(2)))
+                    .query((rs, n) -> new Target(rs.getLong(1), rs.getString(2), rs.getString(3)))
                     .optional();
             if (target.isEmpty()) {
                 return; // Deleted; the queue row went with it.
             }
-            if (hasUserKeywords(claim.visitId())) {
-                finish(claim, SKIPPED, null);
-                return;
-            }
+            String placeName = blankToNull(target.get().placeName());
+            String note = blankToNull(target.get().note());
             List<byte[]> thumbnails = thumbnails(target.get().userId(), claim.visitId());
-            if (thumbnails.isEmpty()) {
-                finish(claim, SKIPPED, null);
+            if (thumbnails.isEmpty() && placeName == null && note == null) {
+                finish(claim, SKIPPED, null, null);
                 return;
             }
-            Set<Keyword> keywords = gemini.classifyPhotos(thumbnails, target.get().placeName());
-            finish(claim, DONE, keywords);
+            GeminiClient.VisitIndex index = gemini.indexVisit(thumbnails, placeName, note);
+            finish(claim, DONE, index, embedding(claim.visitId(), placeName, index));
         } catch (AiUnavailableException | RuntimeException e) {
-            log.warn("Keyword classification failed for visit {} ({})", claim.visitId(), e.getClass().getSimpleName());
+            log.warn("Search indexing failed for visit {} ({})", claim.visitId(), e.getClass().getSimpleName());
             fail(claim);
         }
     }
 
-    private boolean hasUserKeywords(long visitId) {
-        return jdbc.sql("SELECT COUNT(*) FROM visit_keyword WHERE visit_id = :v AND source = 'USER'")
-                .param("v", visitId).query(Long.class).single() > 0;
+    /**
+     * Vector of the visit's search document, or null when embeddings are off or the call failed. Tags are useful on
+     * their own, so an embedding failure does not fail the visit; it is embedded again on its next indexing.
+     */
+    private float[] embedding(long visitId, String placeName, GeminiClient.VisitIndex index) {
+        if (!gemini.embeddingAvailable()) {
+            return null;
+        }
+        String document = document(placeName, index);
+        if (document.isBlank()) {
+            return null;
+        }
+        try {
+            return gemini.embed(document, false);
+        } catch (AiUnavailableException e) {
+            log.warn("Embedding failed for visit {}", visitId);
+            return null;
+        }
+    }
+
+    /** Text that represents the visit for vector search. Companion names and the raw note are not included. */
+    static String document(String placeName, GeminiClient.VisitIndex index) {
+        StringBuilder text = new StringBuilder();
+        if (placeName != null) {
+            text.append("장소: ").append(placeName).append('\n');
+        }
+        if (!index.tags().isEmpty()) {
+            text.append("태그: ").append(String.join(", ", index.tags())).append('\n');
+        }
+        if (!index.description().isBlank()) {
+            text.append("설명: ").append(index.description());
+        }
+        return text.toString().strip();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     private List<byte[]> thumbnails(long userId, long visitId) {
@@ -210,34 +244,49 @@ public class VisitTagging {
         return result;
     }
 
-    /** Writes the outcome only while this claim is still current; AI rows never replace USER rows. */
-    private void finish(Claim claim, String status, Set<Keyword> keywords) {
+    /** Writes the outcome only while this claim is still current, replacing the visit's previous index. */
+    private void finish(Claim claim, String status, GeminiClient.VisitIndex index, float[] vector) {
         tx.executeWithoutResult(s -> {
-            // Same lock order as keyword edits, retag and delete: visit, then visit_tagging, then visit_keyword.
+            // Same lock order as visit edits and deletes: visit, then visit_tagging, then the index tables.
             if (jdbc.sql("SELECT id FROM visit WHERE id = :v FOR UPDATE").param("v", claim.visitId())
                     .query(Long.class).optional().isEmpty()) {
                 return;
             }
             LocalDateTime now = Inputs.nowUtc();
-            boolean userChosen = keywords != null && hasUserKeywords(claim.visitId());
             int updated = jdbc.sql("""
                             UPDATE visit_tagging SET status = :s, claim_token = NULL, updated_at = :now
                             WHERE visit_id = :v AND claim_token = :token AND status = 'QUEUED'
                             """)
-                    .param("s", userChosen ? SKIPPED : status).param("now", now)
+                    .param("s", status).param("now", now)
                     .param("v", claim.visitId()).param("token", claim.token()).update();
-            if (updated == 0 || keywords == null || userChosen) {
+            if (updated == 0) {
                 return;
             }
-            jdbc.sql("DELETE FROM visit_keyword WHERE visit_id = :v AND source = 'AI'")
-                    .param("v", claim.visitId()).update();
-            for (Keyword keyword : keywords) {
-                jdbc.sql("INSERT INTO visit_keyword (visit_id, keyword, source) VALUES (:v, :k, 'AI')")
-                        .param("v", claim.visitId()).param("k", keyword.code()).update();
+            jdbc.sql("DELETE FROM visit_search_tag WHERE visit_id = :v").param("v", claim.visitId()).update();
+            jdbc.sql("DELETE FROM visit_search_doc WHERE visit_id = :v").param("v", claim.visitId()).update();
+            if (index == null) {
+                return;
             }
+            for (String tag : index.tags()) {
+                try {
+                    jdbc.sql("INSERT INTO visit_search_tag (visit_id, tag) VALUES (:v, :t)")
+                            .param("v", claim.visitId()).param("t", tag).update();
+                } catch (DuplicateKeyException e) {
+                    // The column collation treats two spellings as equal (for example accents); one row is enough.
+                }
+            }
+            jdbc.sql("""
+                            INSERT INTO visit_search_doc (visit_id, description, embedding_model, embedding, updated_at)
+                            VALUES (:v, :d, :m, :e, :now)
+                            """)
+                    .param("v", claim.visitId())
+                    .param("d", index.description().isBlank() ? null : index.description(), Types.VARCHAR)
+                    .param("m", vector == null ? null : gemini.embeddingModel(), Types.VARCHAR)
+                    .param("e", vector == null ? null : Vectors.toBytes(vector), Types.BLOB)
+                    .param("now", now)
+                    .update();
         });
     }
-
     private void fail(Claim claim) {
         int attempts = claim.attempts() + 1;
         LocalDateTime now = Inputs.nowUtc();

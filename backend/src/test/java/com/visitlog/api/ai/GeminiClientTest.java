@@ -2,6 +2,7 @@ package com.visitlog.api.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import java.net.URI;
 import java.util.List;
@@ -14,6 +15,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 class GeminiClientTest {
 
+    private static final URI NOWHERE = URI.create("http://127.0.0.1:9/never");
+
     private final ObjectMapper json = new ObjectMapper();
 
     private JsonNode response(String status, String outputText) {
@@ -22,42 +25,64 @@ class GeminiClientTest {
                 Map.of("type", "model_output", "content", List.of(Map.of("type", "text", "text", outputText))))));
     }
 
+    private GeminiClient client(boolean enabled, String key, boolean embeddings) {
+        return new GeminiClient(json, enabled, key, "m", NOWHERE, embeddings, "gemini-embedding-2", NOWHERE);
+    }
+
     @Test
-    void parsesKeywordsFromModelOutputStep() throws Exception {
-        assertThat(GeminiClient.parseKeywords(json, response("completed", "{\"keywords\": [\"sea\", \"nature\"]}")))
-                .containsExactly(Keyword.SEA, Keyword.NATURE);
-        assertThat(GeminiClient.parseKeywords(json, response("completed", "{\"keywords\": []}"))).isEmpty();
+    void parsesTagsAndDescriptionFromModelOutputStep() throws Exception {
+        var index = GeminiClient.parseIndex(json, response("completed",
+                "{\"tags\": [\"햄버거\", \" Burger \", \"햄버거\", 3, \"\", \"" + "가".repeat(21) + "\"],"
+                        + " \"description\": \"수제버거\\n가게\"}"));
+        assertThat(index.tags()).containsExactly("햄버거", "burger");
+        assertThat(index.description()).isEqualTo("수제버거 가게");
+        assertThat(GeminiClient.parseIndex(json, response("completed", "{\"tags\": []}")).description()).isEmpty();
+    }
+
+    @Test
+    void tagsAndTermsAreCapped() throws Exception {
+        String many = json.writeValueAsString(Map.of("tags", List.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j",
+                "k", "l"), "description", ""));
+        assertThat(GeminiClient.parseIndex(json, response("completed", many)).tags()).hasSize(GeminiClient.TAGS_MAX);
     }
 
     @Test
     void concatenatesSplitTextPartsAndStripsCodeFences() throws Exception {
         JsonNode split = json.valueToTree(Map.of("status", "completed", "steps", List.of(
                 Map.of("type", "model_output", "content", List.of(
-                        Map.of("type", "text", "text", "```json\n{\"keywords\": [\"ca"),
-                        Map.of("type", "text", "text", "fe\"]}\n```"))))));
-        assertThat(GeminiClient.parseKeywords(json, split)).containsExactly(Keyword.CAFE);
-    }
-
-    @Test
-    void dropsUnknownCodesAndDuplicatesAndCapsAtThree() throws Exception {
-        assertThat(GeminiClient.parseKeywords(json, response("completed",
-                "{\"keywords\": [\"spaceship\", \"CAFE\", \"cafe\", 3, \"sea\", \"pet\", \"bar\"]}")))
-                .containsExactly(Keyword.CAFE, Keyword.SEA, Keyword.PET);
+                        Map.of("type", "text", "text", "```json\n{\"tags\": [\"카"),
+                        Map.of("type", "text", "text", "페\"], \"description\": \"\"}\n```"))))));
+        assertThat(GeminiClient.parseIndex(json, split).tags()).containsExactly("카페");
     }
 
     @Test
     void nonCompletedOrBrokenResponsesAreProviderFailures() {
-        assertThatThrownBy(() -> GeminiClient.parseKeywords(json, response("incomplete", "{\"keywords\": [\"sea\"]}")))
+        assertThatThrownBy(() -> GeminiClient.parseIndex(json, response("incomplete", "{\"tags\": [\"바다\"]}")))
                 .isInstanceOf(AiUnavailableException.class);
-        assertThatThrownBy(() -> GeminiClient.parseKeywords(json, response("completed", "{\"keywords\": [\"se")))
+        assertThatThrownBy(() -> GeminiClient.parseIndex(json, response("completed", "{\"tags\": [\"바")))
                 .isInstanceOf(AiUnavailableException.class);
-        assertThatThrownBy(() -> GeminiClient.parseKeywords(json, response("completed", "[\"sea\"]")))
+        assertThatThrownBy(() -> GeminiClient.parseIndex(json, response("completed", "[\"바다\"]")))
                 .isInstanceOf(AiUnavailableException.class);
-        assertThatThrownBy(() -> GeminiClient.parseKeywords(json, response("completed", "{\"other\": 1}")))
+        assertThatThrownBy(() -> GeminiClient.parseIndex(json, response("completed", "{\"other\": 1}")))
                 .isInstanceOf(AiUnavailableException.class);
-        assertThatThrownBy(() -> GeminiClient.parseKeywords(json, json.valueToTree(Map.of("status", "completed"))))
+        assertThatThrownBy(() -> GeminiClient.parseIndex(json, json.valueToTree(Map.of("status", "completed"))))
                 .isInstanceOf(AiUnavailableException.class);
-        assertThatThrownBy(() -> GeminiClient.parseKeywords(json, null)).isInstanceOf(AiUnavailableException.class);
+        assertThatThrownBy(() -> GeminiClient.parseIndex(json, null)).isInstanceOf(AiUnavailableException.class);
+    }
+
+    @Test
+    void embeddingsAreScaledToUnitLengthAndBrokenOnesRejected() throws Exception {
+        float[] vector = GeminiClient.parseEmbedding(json.readTree("{\"embedding\": {\"values\": [3, 4]}}"));
+        assertThat(vector[0]).isCloseTo(0.6f, within(1e-6f));
+        assertThat(vector[1]).isCloseTo(0.8f, within(1e-6f));
+        assertThat(Vectors.cosine(vector, Vectors.fromBytes(Vectors.toBytes(vector)))).isCloseTo(1.0, within(1e-6));
+        assertThat(Vectors.cosine(vector, new float[] {1, 0, 0})).isEqualTo(-1);
+        for (String broken : List.of("{}", "{\"embedding\": {\"values\": []}}", "{\"embedding\": {\"values\": [0, 0]}}",
+                "{\"embedding\": {\"values\": [\"x\"]}}")) {
+            assertThatThrownBy(() -> GeminiClient.parseEmbedding(json.readTree(broken)))
+                    .isInstanceOf(AiUnavailableException.class);
+        }
+        assertThat(Vectors.fromBytes(new byte[] {1, 2, 3})).isNull();
     }
 
     @Test
@@ -75,33 +100,34 @@ class GeminiClientTest {
 
     @Test
     void unavailableWithoutKeyOrWhenDisabled() {
-        URI endpoint = URI.create("http://127.0.0.1:9/never");
-        assertThat(new GeminiClient(json, true, " ", "m", endpoint).available()).isFalse();
-        assertThat(new GeminiClient(json, false, "k", "m", endpoint).available()).isFalse();
-        assertThat(new GeminiClient(json, true, "k", "m", endpoint).available()).isTrue();
-        assertThatThrownBy(() -> new GeminiClient(json, false, "k", "m", endpoint).classifyQuery("카페"))
+        assertThat(client(true, " ", true).available()).isFalse();
+        assertThat(client(false, "k", true).available()).isFalse();
+        assertThat(client(true, "k", true).available()).isTrue();
+        assertThat(client(true, "k", true).embeddingAvailable()).isTrue();
+        assertThat(client(true, "k", false).embeddingAvailable()).isFalse();
+        assertThat(client(false, "k", true).embeddingAvailable()).isFalse();
+        assertThatThrownBy(() -> client(false, "k", true).expandQuery("카페"))
+                .isInstanceOf(AiUnavailableException.class);
+        assertThatThrownBy(() -> client(true, "k", false).embed("카페", true))
                 .isInstanceOf(AiUnavailableException.class);
     }
 
     @Test
-    void dictionaryMatchesLabelsSynonymsAndWholeWordSingleCharacters() {
-        assertThat(QueryInterpreter.dictionary("카페")).containsExactly("cafe");
-        assertThat(QueryInterpreter.dictionary("부산")).isEmpty();
-        assertThat(QueryInterpreter.dictionary("바다")).containsExactly("sea");
-        assertThat(QueryInterpreter.dictionary("부산 산")).containsExactly("mountain");
-        assertThat(QueryInterpreter.dictionary("seattle category")).isEmpty();
-        assertThat(QueryInterpreter.dictionary("Coffee in Seattle")).containsExactly("cafe");
-        assertThat(QueryInterpreter.dictionary("Coffee and BEACH")).containsExactly("cafe", "sea");
-        assertThat(QueryInterpreter.dictionary("해운대 해수욕장 맛집")).containsExactly("restaurant", "sea");
-    }
-
-    @Test
-    void interpreterFallsBackToNothingWhenAiIsOffAndRejectsLongQueries() {
-        var interpreter = new QueryInterpreter(new GeminiClient(json, false, "", "m", URI.create("http://127.0.0.1:9/")));
-        assertThat(interpreter.interpret("부산")).isEmpty();
+    void interpreterAddsNothingWhenAiIsOffAndRejectsLongQueries() {
+        var interpreter = new QueryInterpreter(client(false, "", true), null, json);
+        assertThat(interpreter.interpret("부산")).isSameAs(QueryInterpreter.Interpretation.NONE);
         assertThat(QueryInterpreter.normalize("  카페  ")).isEqualTo("카페");
         assertThat(QueryInterpreter.normalize("   ")).isNull();
         assertThatThrownBy(() -> QueryInterpreter.normalize("가".repeat(51)))
                 .isInstanceOf(com.visitlog.api.common.ApiException.class);
+        interpreter.shutdown();
+    }
+
+    @Test
+    void searchDocumentLeavesOutEmptyParts() {
+        assertThat(VisitTagging.document("합성 식당", new GeminiClient.VisitIndex(List.of("피자", "양식"), "")))
+                .isEqualTo("장소: 합성 식당\n태그: 피자, 양식");
+        assertThat(VisitTagging.document(null, new GeminiClient.VisitIndex(List.of(), "해변 산책")))
+                .isEqualTo("설명: 해변 산책");
     }
 }

@@ -29,7 +29,7 @@ watch([order, filter.from, filter.to, q], () => void reset(), { immediate: true 
   <!-- The tab bar names the screen, so the title is for screen readers only. -->
   <h1 class="sr-only">일기</h1>
   <DateFilterBar class="list-filter" />
-  <SearchBar placeholder="제목, 내용, 키워드로 찾기">
+  <SearchBar placeholder="제목, 내용으로 찾기">
     <RouterLink to="/journal/write" class="button button-small button-primary">일기 쓰기</RouterLink>
     <ListOrderToggle v-model="order" aria-label="일기 정렬" />
   </SearchBar>
@@ -38,7 +38,7 @@ watch([order, filter.from, filter.to, q], () => void reset(), { immediate: true 
   <StateMessage v-else-if="error && !items.length" kind="error"
     title="일기를 불러오지 못했어요" :description="error" @retry="reset" />
   <StateMessage v-else-if="!items.length && q" kind="empty"
-    :title="`‘${q}’에 맞는 기록이 없어요`" description="다른 단어나 키워드로 찾아 보세요." />
+    :title="`‘${q}’에 맞는 기록이 없어요`" description="다른 단어로 찾아 보세요." />
   <StateMessage v-else-if="!items.length" kind="empty"
     :title="filter.from.value || filter.to.value ? '이 기간에 쓴 일기가 없어요' : '아직 작성한 일기가 없어요'"
     description="기억하고 싶은 하루를 남겨 보세요.">

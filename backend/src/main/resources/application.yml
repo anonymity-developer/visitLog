@@ -30,12 +30,23 @@ visitlog:
       enabled: ${VISITLOG_ANALYSIS_WORKER_ENABLED:false}
     lease: ${VISITLOG_ANALYSIS_LEASE:PT60S}
     claim-delay: ${VISITLOG_ANALYSIS_CLAIM_DELAY:PT0S}
-  # Gemini through the SSAFY GMS proxy: visit keywords, search interpretation, journal drafts. Off by default.
+  # Gemini through the SSAFY GMS proxy: hidden search tags per visit, related search terms, vector search and
+  # journal drafts. Off by default.
   ai:
     enabled: ${VISITLOG_AI_ENABLED:false}
     api-key: ${VISITLOG_AI_API_KEY:}
     model: ${VISITLOG_AI_MODEL:gemini-3.8-flash}
     poll-interval: PT5S
+    embedding:
+      # Vector search; when the proxy rejects embeddings, search keeps working with text, tags and related terms.
+      enabled: ${VISITLOG_AI_EMBEDDING_ENABLED:true}
+      # GMS serves gemini-embedding-2 (gemini-embedding-001 is rejected). Keep endpoint and model in step.
+      model: ${VISITLOG_AI_EMBEDDING_MODEL:gemini-embedding-2}
+      endpoint: ${VISITLOG_AI_EMBEDDING_ENDPOINT:https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent}
+      # Scores of this model sit close together (about 0.5-0.75), so a visit must clear the floor and be within
+      # the margin of the best score for that query. Tuned on synthetic samples (docs/status.md).
+      min-similarity: ${VISITLOG_AI_EMBEDDING_MIN_SIMILARITY:0.60}
+      relative-margin: ${VISITLOG_AI_EMBEDDING_RELATIVE_MARGIN:0.05}
   storage:
     dir: ${VISITLOG_STORAGE_DIR:./.data/photos}
     # Removes files no photo row refers to. Off by default: running against another database with the

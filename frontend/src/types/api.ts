@@ -2,8 +2,6 @@
 // and "자동 묶음 계약".
 // Owned by the main agent; change it together with the doc and the backend.
 
-import type { KeywordStatus, VisitKeyword } from './keywords'
-
 export type DraftStatus = 'OPEN' | 'CONFIRMED'
 
 export interface ApiError {
@@ -84,8 +82,6 @@ export interface Visit {
   rating?: number | null
   photos: Photo[]
   sourceDraftId: number
-  keywords: VisitKeyword[] // at most 3, in keyword list order
-  keywordStatus: KeywordStatus
 }
 
 export interface MapPinVisit {

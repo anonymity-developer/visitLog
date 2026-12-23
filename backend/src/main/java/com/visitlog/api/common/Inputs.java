@@ -64,8 +64,13 @@ public final class Inputs {
         return trimmed;
     }
 
+    /**
+     * Current UTC time cut to microseconds, the precision of {@code DATETIME(6)}. Without the cut the database rounds
+     * the stored value up, so a row written "now" can look slightly in the future to a query made in the same clock
+     * tick (Windows clocks advance in coarse steps) and is not due yet.
+     */
     public static LocalDateTime nowUtc() {
-        return LocalDateTime.now(ZoneOffset.UTC);
+        return LocalDateTime.now(ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     }
 
     public static String formatUtc(LocalDateTime utc) {

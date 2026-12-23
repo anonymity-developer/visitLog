@@ -399,18 +399,6 @@ time {
   color: var(--text-2);
 }
 
-.search-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 4px 0 12px;
-}
-
-.search-chips .chip {
-  min-height: 34px;
-  padding: 0 12px;
-}
-
 .search-summary {
   display: flex;
   flex-wrap: wrap;
@@ -420,36 +408,6 @@ time {
   color: var(--text-3);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-
-/* Keyword chips (visit cells, visit detail, search summary) */
-.kw-chips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
-.kw-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--fill);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.6;
-  white-space: nowrap;
-}
-
-.search-summary .kw-chip {
-  background: var(--card);
-}
-
-.kw-ai {
-  font-size: 10px;
 }
 
 .section-head {

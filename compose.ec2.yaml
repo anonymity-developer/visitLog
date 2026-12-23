@@ -60,6 +60,7 @@ services:
       VISITLOG_AI_ENABLED: ${VISITLOG_AI_ENABLED:-false}
       VISITLOG_AI_API_KEY: ${GMS_KEY:-}
       VISITLOG_AI_MODEL: ${VISITLOG_AI_MODEL:-gemini-3.8-flash}
+      VISITLOG_AI_EMBEDDING_ENABLED: ${VISITLOG_AI_EMBEDDING_ENABLED:-true}
     volumes:
       - photo-data:/data/photos
     mem_limit: 768m

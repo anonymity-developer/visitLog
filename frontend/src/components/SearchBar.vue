@@ -3,27 +3,27 @@ import { Search, X } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
 import { interpretSearch } from '../api/ai'
 import { SEARCH_MAX_LENGTH, useSearchQuery } from '../composables/useSearchQuery'
-import { KEYWORDS, type KeywordCode } from '../types/keywords'
-import KeywordChips from './KeywordChips.vue'
 
 /**
  * Toolbar row of a list tab. Normally: the default slot (main action, order toggle) on the left and a
  * round search button on the right. In search mode the row becomes a search field with a cancel button.
  * The committed query is the route's `?q=`; the list view reads it with useSearchQuery.
+ * With `ai`, the summary line says which related terms the AI added to the search.
  */
-defineProps<{ placeholder?: string }>()
+const props = defineProps<{ placeholder?: string; ai?: boolean }>()
 
 const { q, setQuery } = useSearchQuery()
 const searching = ref(q.value !== '')
 const text = ref(q.value)
 const input = ref<HTMLInputElement | null>(null)
 const searchButton = ref<HTMLButtonElement | null>(null)
-const interpreted = ref<{ q: string; keywords: KeywordCode[] }>({ q: '', keywords: [] })
+const interpreted = ref<{ q: string; terms: string[]; vector: boolean }>({ q: '', terms: [], vector: false })
 
-const showChips = computed(() => searching.value && !text.value.trim())
-const summaryKeywords = computed(() =>
-  interpreted.value.q === q.value ? interpreted.value.keywords.map((code) => ({ code })) : [],
-)
+const related = computed(() => {
+  if (interpreted.value.q !== q.value) return { terms: [], vector: false }
+  const own = q.value.toLowerCase()
+  return { terms: interpreted.value.terms.filter((term) => term !== own).slice(0, 5), vector: interpreted.value.vector }
+})
 
 // Follows the route when the query changes from outside (refresh, links).
 watch(q, (value) => {
@@ -32,15 +32,15 @@ watch(q, (value) => {
 })
 
 watch(q, async (value, _, onCleanup) => {
-  if (!value) return
+  if (!value || !props.ai) return
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   try {
     const result = await interpretSearch(value, controller.signal)
-    if (!controller.signal.aborted) interpreted.value = { q: value, keywords: result.keywords ?? [] }
+    if (!controller.signal.aborted) interpreted.value = { q: value, terms: result.terms ?? [], vector: result.vector }
   } catch {
-    // Interpretation only explains the result; the list is searched on the server anyway.
-    if (!controller.signal.aborted) interpreted.value = { q: value, keywords: [] }
+    // The summary only explains the result; the list is searched on the server anyway.
+    if (!controller.signal.aborted) interpreted.value = { q: value, terms: [], vector: false }
   }
 }, { immediate: true })
 
@@ -100,7 +100,7 @@ async function cancel() {
           enterkeyhint="search"
           autocomplete="off"
           :maxlength="SEARCH_MAX_LENGTH"
-          :placeholder="placeholder ?? '장소, 메모, 키워드로 찾기'"
+          :placeholder="placeholder ?? '장소, 메모로 찾기'"
           aria-label="검색어"
           @keydown.enter="onEnter"
           @keydown.esc.prevent="cancel"
@@ -113,17 +113,11 @@ async function cancel() {
     </template>
   </div>
 
-  <div v-if="showChips" class="search-chips" aria-label="키워드로 찾기">
-    <button v-for="keyword in KEYWORDS" :key="keyword.code" type="button" class="chip" @click="commit(keyword.label)">
-      <span aria-hidden="true">{{ keyword.icon }}</span> {{ keyword.label }}
-    </button>
-  </div>
-
   <p v-if="q" class="search-summary" role="status">
-    <template v-if="summaryKeywords.length">
-      <KeywordChips :items="summaryKeywords" />
-      <span>키워드와 ‘{{ q }}’ 글자로 찾았어요</span>
+    <template v-if="related.terms.length">
+      <span>AI가 ‘{{ related.terms.join(', ') }}’까지 넓혀 찾았어요</span>
     </template>
+    <span v-else-if="related.vector">‘{{ q }}’와 비슷한 기록도 AI가 함께 찾았어요</span>
     <span v-else>‘{{ q }}’ 글자로 찾았어요</span>
   </p>
 </template>

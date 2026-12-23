@@ -6,7 +6,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Polls the keyword classification queue in the process that runs the analysis worker. */
+/** Polls the AI search indexing queue in the process that runs the analysis worker. */
 @Component
 @ConditionalOnProperty(name = "visitlog.analysis.worker.enabled", havingValue = "true")
 class VisitTaggerWorker {
@@ -24,7 +24,7 @@ class VisitTaggerWorker {
         try {
             tagging.runOnce();
         } catch (RuntimeException e) {
-            log.warn("Keyword classification tick failed ({})", e.getClass().getSimpleName());
+            log.warn("Search indexing tick failed ({})", e.getClass().getSimpleName());
         }
     }
 }

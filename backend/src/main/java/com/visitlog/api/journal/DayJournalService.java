@@ -27,11 +27,9 @@ public class DayJournalService {
             "SAD", "TIRED");
 
     private final JdbcClient jdbc;
-    private final QueryInterpreter interpreter;
 
-    DayJournalService(JdbcClient jdbc, QueryInterpreter interpreter) {
+    DayJournalService(JdbcClient jdbc) {
         this.jdbc = jdbc;
-        this.interpreter = interpreter;
     }
 
     public record Journal(String localDate, int version, String title, String body, String mood) {
@@ -84,7 +82,7 @@ public class DayJournalService {
         params.put("limit", page.limit() + 1);
         appendRange(sql, params, range);
         if (query != null) {
-            appendSearch(sql, params, query, interpreter.interpret(query));
+            appendSearch(sql, params, query);
         }
         if (key != null) {
             if (!key.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
@@ -100,17 +98,10 @@ public class DayJournalService {
         return new PageQuery.Page<>(items, hasMore ? page.cursor(scope, items.getLast().localDate()) : null);
     }
 
-    /** Title or body containing the text, or a confirmed visit of that day with one of the interpreted keywords. */
-    private static void appendSearch(StringBuilder sql, Map<String, Object> params, String query, List<String> codes) {
+    /** Title or body containing the text (case-insensitive, LIKE wildcards escaped). */
+    private static void appendSearch(StringBuilder sql, Map<String, Object> params, String query) {
         params.put("q", PageQuery.likePattern(query));
-        sql.append(" AND (LOWER(title) LIKE :q ESCAPE '!' OR LOWER(body) LIKE :q ESCAPE '!'");
-        if (!codes.isEmpty()) {
-            params.put("codes", codes);
-            sql.append(" OR EXISTS (SELECT 1 FROM visit sv JOIN visit_keyword sk ON sk.visit_id = sv.id")
-                    .append(" WHERE sv.user_id = day_journal.user_id AND sv.local_date = day_journal.local_date")
-                    .append(" AND sk.keyword IN (:codes))");
-        }
-        sql.append(")");
+        sql.append(" AND (LOWER(title) LIKE :q ESCAPE '!' OR LOWER(body) LIKE :q ESCAPE '!')");
     }
 
     private static void appendRange(StringBuilder sql, Map<String, Object> params, DateRange range) {

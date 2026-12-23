@@ -58,7 +58,7 @@ export function parseErrorBody(status: number, text: string): ApiError {
 export const networkError = () =>
   new ApiRequestError(0, { code: 'NETWORK', message: '서버에 연결하지 못했어요. 백엔드가 실행 중인지 확인해 주세요.' })
 
-type QueryValue = string | number | null | undefined
+type QueryValue = string | number | boolean | null | undefined
 
 export function buildQuery(query?: Record<string, QueryValue>): string {
   if (!query) return ''

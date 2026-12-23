@@ -16,9 +16,6 @@ import com.visitlog.api.ai.AiUnavailableException;
 import com.visitlog.api.ai.GeminiClient;
 import com.visitlog.api.ai.GeminiClient.DayContext;
 import com.visitlog.api.ai.GeminiClient.VisitContext;
-import com.visitlog.api.ai.Keyword;
-import com.visitlog.api.ai.KeywordQueries;
-import com.visitlog.api.ai.VisitKeywordDto;
 import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.Inputs;
 
@@ -41,13 +38,11 @@ public class JournalDraftService {
 
     private final JdbcClient jdbc;
     private final GeminiClient gemini;
-    private final KeywordQueries keywords;
     private final Map<Long, Deque<Long>> recentCalls = new HashMap<>();
 
-    JournalDraftService(JdbcClient jdbc, GeminiClient gemini, KeywordQueries keywords) {
+    JournalDraftService(JdbcClient jdbc, GeminiClient gemini) {
         this.jdbc = jdbc;
         this.gemini = gemini;
-        this.keywords = keywords;
     }
 
     public record Draft(String title, String body) {
@@ -96,12 +91,10 @@ public class JournalDraftService {
                             rs.getBigDecimal("low_c"), rs.getBigDecimal("high_c"));
                 })
                 .list();
-        Map<Long, List<VisitKeywordDto>> tags = keywords.byVisitIds(userId, rows.stream().map(VisitRow::id).toList());
+        Map<Long, List<String>> tags = tags(rows.stream().map(VisitRow::id).toList());
         List<VisitContext> visits = rows.stream()
                 .map(row -> new VisitContext(Inputs.formatTime(row.localTime()), row.placeName(),
-                        tags.getOrDefault(row.id(), List.of()).stream()
-                                .map(tag -> Keyword.fromCode(tag.code()).map(Keyword::label).orElse(null))
-                                .filter(java.util.Objects::nonNull).toList(),
+                        tags.getOrDefault(row.id(), List.of()),
                         row.rating(), shorten(row.note()), row.withCompanion(),
                         weather(row.weatherCode(), row.lowC(), row.highC())))
                 .toList();
@@ -109,6 +102,23 @@ public class JournalDraftService {
                 .param("u", userId).param("d", day).query(String.class).optional()
                 .map(MOODS::get).orElse(null);
         return new DayContext(day, mood, visits);
+    }
+
+    /** The AI search tags of the given visits (already scoped to the user by the caller), at most five each. */
+    private Map<Long, List<String>> tags(List<Long> visitIds) {
+        Map<Long, List<String>> result = new HashMap<>();
+        if (visitIds.isEmpty()) {
+            return result;
+        }
+        jdbc.sql("SELECT visit_id, tag FROM visit_search_tag WHERE visit_id IN (:ids) ORDER BY visit_id, tag")
+                .param("ids", visitIds)
+                .query(rs -> {
+                    List<String> list = result.computeIfAbsent(rs.getLong("visit_id"), id -> new java.util.ArrayList<>());
+                    if (list.size() < 5) {
+                        list.add(rs.getString("tag"));
+                    }
+                });
+        return result;
     }
 
     /** At most {@link #RATE_LIMIT} calls per user in any rolling minute (in memory, per process). */
