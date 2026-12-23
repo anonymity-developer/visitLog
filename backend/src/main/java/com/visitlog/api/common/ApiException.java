@@ -33,6 +33,10 @@ public class ApiException extends RuntimeException {
         return details;
     }
 
+    public static ApiException csrfRejected() {
+        return new ApiException(HttpStatus.FORBIDDEN, "CSRF_REJECTED", "앱에서 보낸 요청이 아닙니다.", null);
+    }
+
     public static ApiException unauthorized() {
         return new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "인증된 사용자가 아닙니다.", null);
     }

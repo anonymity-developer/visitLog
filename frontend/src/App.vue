@@ -6,9 +6,13 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AppToast from './components/ui/AppToast.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import CreateSheet from './components/CreateSheet.vue'
+import { useConfirm } from './composables/useConfirm'
 import { useCurrentUser } from './composables/useCurrentUser'
+import { useToast } from './composables/useToast'
 
-const { userId, users, setUser } = useCurrentUser()
+const { user, userId, signOut } = useCurrentUser()
+const { ask } = useConfirm()
+const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 const { y } = useWindowScroll()
@@ -19,10 +23,17 @@ const isMap = computed(() => route.name === 'places' && route.query.view === 'ma
 /** Search sits in the app bar of the Places and Days tabs; Home has its own search field. */
 const showSearch = computed(() => route.name === 'places' || route.name === 'days')
 const creating = ref(false)
-const userLabel = computed(() => users.find((user) => user.id === userId.value)?.label ?? '')
+/** The login page fills the screen without the app bar and tab bar. */
+const bare = computed(() => route.name === 'login' || route.name === 'welcome')
 
-function onUserChange(event: Event) {
-  setUser(Number((event.target as HTMLSelectElement).value))
+async function confirmSignOut() {
+  const ok = await ask({ title: '로그아웃할까요?', confirmLabel: '로그아웃', danger: false })
+  if (!ok) return
+  try {
+    await signOut()
+  } catch {
+    toast.show('로그아웃하지 못했어요. 다시 시도해 주세요.', 'error')
+  }
 }
 
 function goBack() {
@@ -33,7 +44,10 @@ function goBack() {
 </script>
 
 <template>
-  <div class="shell">
+  <main v-if="bare" class="shell main is-flush">
+    <RouterView />
+  </main>
+  <div v-else class="shell">
     <header v-if="!isMap" class="appbar" :class="{ 'is-scrolled': y > 4 }">
       <template v-if="isTab">
         <RouterLink to="/" class="wordmark" aria-label="VisitLog 홈">VisitLog<span aria-hidden="true">.</span></RouterLink>
@@ -48,14 +62,12 @@ function goBack() {
         <RouterLink v-if="showSearch" to="/search" class="appbar-icon press" aria-label="검색" title="검색">
           <Search :size="21" aria-hidden="true" />
         </RouterLink>
-        <label class="user-pill">
-          <span class="avatar"><UserRound :size="15" aria-hidden="true" /></span>
-          <span>{{ userLabel }}</span>
-          <span class="sr-only">현재 사용자 바꾸기</span>
-          <select :value="userId" @change="onUserChange">
-            <option v-for="user in users" :key="user.id" :value="user.id">{{ user.label }}</option>
-          </select>
-        </label>
+        <button v-if="user" type="button" class="user-pill" :title="`${user.nickname} · 로그아웃`" @click="confirmSignOut">
+          <img v-if="user.profileImageUrl" class="avatar" :src="user.profileImageUrl" alt="" referrerpolicy="no-referrer" />
+          <span v-else class="avatar"><UserRound :size="15" aria-hidden="true" /></span>
+          <span class="user-name">{{ user.nickname }}</span>
+          <span class="sr-only">로그아웃</span>
+        </button>
       </div>
     </header>
 

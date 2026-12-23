@@ -1,5 +1,5 @@
 import type { ApiError } from '../types/api'
-import { getCurrentUserId } from '../composables/useCurrentUser'
+import { getDemoUserId, handleUnauthorized } from '../composables/useCurrentUser'
 
 export const API_BASE = '/api/v1'
 
@@ -70,6 +70,17 @@ export function buildQuery(query?: Record<string, QueryValue>): string {
   return text ? `?${text}` : ''
 }
 
+/**
+ * Headers every API request carries. The session cookie needs `X-Requested-With` on writes (CSRF check);
+ * demo users, where the server allows them, are identified by `X-User-Id`.
+ */
+export function authHeaders(headers: Record<string, string> = {}): Record<string, string> {
+  const result: Record<string, string> = { ...headers, 'X-Requested-With': 'VisitLog' }
+  const demo = getDemoUserId()
+  if (demo !== null) result['X-User-Id'] = String(demo)
+  return result
+}
+
 export interface RequestOptions {
   query?: Record<string, QueryValue>
   json?: unknown
@@ -86,10 +97,7 @@ export async function apiRequestWithStatus<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<ApiResponse<T>> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'X-User-Id': String(getCurrentUserId()),
-  }
+  const headers: Record<string, string> = authHeaders({ Accept: 'application/json' })
   let body: string | undefined
   if (options.json !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -111,6 +119,8 @@ export async function apiRequestWithStatus<T>(
   }
 
   if (!response.ok) {
+    // /auth/me is how the app asks whether anyone is signed in; its 401 is an answer, not a lost session.
+    if (response.status === 401 && path !== '/auth/me') handleUnauthorized()
     throw new ApiRequestError(response.status, parseErrorBody(response.status, await response.text()))
   }
   if (response.status === 204) return { status: 204, data: undefined as T }
@@ -128,7 +138,8 @@ export async function apiRequest<T>(
 const SERVER_ERROR_MESSAGE = '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.'
 
 const CODE_MESSAGES: Record<string, string> = {
-  UNAUTHORIZED: '사용자를 확인하지 못했어요. 오른쪽 위에서 데모 사용자를 다시 골라 주세요.',
+  UNAUTHORIZED: '로그인이 끝났어요. 다시 로그인해 주세요.',
+  CSRF_REJECTED: '요청을 확인하지 못했어요. 페이지를 새로 고친 뒤 다시 시도해 주세요.',
   NOT_FOUND: '찾을 수 없어요. 삭제됐거나 다른 사용자의 기록일 수 있어요.',
   VALIDATION: '입력값을 확인해 주세요.',
   PAYLOAD_TOO_LARGE: '파일이 너무 커요. 사진은 한 번에 10장, 장당 10MB까지 올릴 수 있어요.',

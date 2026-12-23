@@ -61,6 +61,14 @@ services:
       VISITLOG_AI_API_KEY: ${GMS_KEY:-}
       VISITLOG_AI_MODEL: ${VISITLOG_AI_MODEL:-gemini-3.8-flash}
       VISITLOG_AI_EMBEDDING_ENABLED: ${VISITLOG_AI_EMBEDDING_ENABLED:-true}
+      # Kakao login. Set the redirect URI to http(s)://<server>/api/v1/auth/kakao/callback and register it in
+      # the Kakao developer console. The server is plain HTTP until a domain and certificate are added, so the
+      # session cookie cannot be Secure yet; set VISITLOG_AUTH_COOKIE_SECURE=true once HTTPS is in place.
+      VISITLOG_AUTH_KAKAO_CLIENT_SECRET: ${VISITLOG_AUTH_KAKAO_CLIENT_SECRET:-}
+      VISITLOG_AUTH_KAKAO_REDIRECT_URI: ${VISITLOG_AUTH_KAKAO_REDIRECT_URI:-}
+      VISITLOG_AUTH_COOKIE_SECURE: ${VISITLOG_AUTH_COOKIE_SECURE:-false}
+      # Never on a shared server: the demo header lets anyone act as any user.
+      VISITLOG_AUTH_DEMO_HEADER_ENABLED: "false"
     volumes:
       - photo-data:/data/photos
     mem_limit: 768m

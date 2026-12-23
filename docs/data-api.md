@@ -51,11 +51,17 @@
 
 ### 공통
 
-- **인증 스텁.** 모든 `/api/v1` 요청은 `X-User-Id` 헤더(데모 사용자 `1`, `2`)를 보낸다. 없거나 존재하지 않는 사용자면 `401`. 실제 로그인 도입 시 이 해석기만 교체한다.
+- **로그인과 세션 (V20).** 카카오 로그인(OAuth 2.0 인가 코드, 서버에서 교환)으로 회원을 식별한다.
+  - `GET /api/v1/auth/kakao/login`은 임의 `state`를 `VL_OAUTH_STATE` 쿠키(HttpOnly, SameSite=Lax, 10분, 경로 `/api/v1/auth/kakao`)에 넣고 카카오 인가 페이지로 `302`. 카카오 로그인이 설정되지 않았으면 `/login?error=disabled`로 보낸다.
+  - `GET /api/v1/auth/kakao/callback?code&state`는 쿠키의 `state`와 비교한 뒤 코드를 토큰으로 바꾸고 `/v2/user/me`로 회원 번호·닉네임·프로필 썸네일(https만)을 읽는다. 카카오 토큰은 저장하지 않는다. 회원 번호로 `app_user`를 찾거나 만들고(`provider='KAKAO'`), 세션을 만들어 `VL_SESSION` 쿠키(HttpOnly, SameSite=Lax, 30일, 경로 `/`, `visitlog.auth.cookie-secure`에 따라 Secure)를 주고 `/`로 `302`. 사용자가 취소하면 `/login?error=cancelled`, state 불일치는 `error=state`, 카카오 호출 실패는 `error=kakao`.
+  - 세션은 `user_session`에 쿠키 토큰의 SHA-256만 저장한다. `POST /api/v1/auth/logout`은 그 행을 지우고 쿠키를 비우며 항상 `204`. `GET /api/v1/auth/me`는 `{id, nickname, profileImageUrl, demo}`, 세션이 없으면 `401`. `GET /api/v1/auth/config`는 `{kakao, demo}`(로그인 화면에 보일 선택지). `config`, `kakao/**`, `logout`은 세션 없이 호출할 수 있다.
+  - 세션 쿠키로 인증된 요청 중 `GET`·`HEAD`·`OPTIONS`가 아닌 것은 `X-Requested-With: VisitLog` 헤더가 있어야 한다. 없으면 `403 CSRF_REJECTED`(다른 사이트가 쿠키는 보내게 할 수 있어도 사용자 정의 헤더는 붙일 수 없다).
+  - **첫 로그인 정보 입력 (V21·V22).** 새 카카오 회원은 `onboarded=false`로 시작하고, 화면은 `/welcome`에서 닉네임(1~20자, 필수)과 서비스 이용약관·개인정보 수집·이용 동의(필수, AI 분석 안내 포함)를 받는다. `PUT /api/v1/auth/profile`에 `{nickname, termsAgreed}`를 보내면 저장하고 `onboarded`가 된다. 약관에 한 번 동의한 뒤에는 `termsAgreed`를 생략하고 닉네임만 바꿀 수 있다. 정한 닉네임은 다음 카카오 로그인에서 덮어쓰지 않는다. `GET /auth/me`는 `onboarded`도 돌려준다. 데모 사용자는 입력을 마친 것으로 이전했다.
+  - **데모 사용자 헤더.** `visitlog.auth.demo-header.enabled=true`(테스트와 로컬 `compose.yaml`)일 때만, 세션이 없는 요청을 `X-User-Id` 헤더(데모 사용자 `1`, `2`)로 식별한다. 누구나 아무 사용자로 행세할 수 있으므로 EC2(`compose.ec2.yaml`)에서는 항상 꺼져 있다. 기존 데모 데이터는 데모 사용자에 남고, 카카오 회원은 빈 상태로 시작한다.
 - **오류 형식.** `{"code": "...", "message": "...", "details": [...]?}`
-- **오류 코드.** `UNAUTHORIZED` 401, `NOT_FOUND` 404(없음 또는 다른 사용자 소유), `VALIDATION` 400, `PAYLOAD_TOO_LARGE` 413, `VERSION_CONFLICT` 409, `IDEMPOTENCY_CONFLICT` 409, `DRAFT_CONFIRMED` 409(확정된 초안 편집·이동 시도), `METHOD_NOT_ALLOWED` 405, `NOT_ACCEPTABLE` 406, `INTERNAL_ERROR` 500. AI 기능은 `AI_DISABLED` 503, `AI_RATE_LIMITED` 429, `AI_UNAVAILABLE` 502, `NO_VISITS` 422를 추가로 쓴다(아래 AI 절).
+- **오류 코드.** `UNAUTHORIZED` 401, `CSRF_REJECTED` 403, `NOT_FOUND` 404(없음 또는 다른 사용자 소유), `VALIDATION` 400, `PAYLOAD_TOO_LARGE` 413, `VERSION_CONFLICT` 409, `IDEMPOTENCY_CONFLICT` 409, `DRAFT_CONFIRMED` 409(확정된 초안 편집·이동 시도), `METHOD_NOT_ALLOWED` 405, `NOT_ACCEPTABLE` 406, `INTERNAL_ERROR` 500. AI 기능은 `AI_DISABLED` 503, `AI_RATE_LIMITED` 429, `AI_UNAVAILABLE` 502, `NO_VISITS` 422를 추가로 쓴다(아래 AI 절).
 - **날짜·시각.** `localDate`는 `YYYY-MM-DD`, `localTime`은 `HH:mm`. 둘 다 사용자가 입력한 현지 값이며 시간대 변환을 하지 않는다.
-- **사진 URL.** 응답의 `thumbnailUrl`은 `/api/v1/photos/{id}/thumbnail`. 브라우저는 `<img>`로 헤더를 보낼 수 없으므로 썸네일 요청은 `?u={userId}` 쿼리도 허용한다(1단계 데모 한정, 소유권 검증은 동일).
+- **사진 URL.** 응답의 `thumbnailUrl`은 `/api/v1/photos/{id}/thumbnail`. 카카오 세션은 `<img>` 요청에도 쿠키로 인증된다. 데모 사용자 헤더가 켜진 환경에서만 `<img>`가 헤더를 못 보내는 대신 `?u={userId}` 쿼리를 허용한다(소유권 검증은 동일).
 
 ### 객체
 
@@ -225,7 +231,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 - **숨은 검색 색인(V15).** 초안을 확정하면 같은 트랜잭션에서 색인 대기 행(`visit_tagging`)을 만든다. 워커는 대기 행이 없는 기존 방문도 차례로 넣는다. 방문 수정에서 장소나 메모가 바뀌면 다시 대기열에 넣는다(별점·날짜·동행만 바뀌면 그대로).
   - 워커는 사진 썸네일(EXIF 없음) 최대 4장, 장소명, 메모를 Gemini에 보내 검색 태그 5~10개와 한두 문장 설명을 받는다. 동행·파일 이름·좌표는 보내지 않는다. 태그는 소문자·앞뒤 공백 제거·중복 제거 후 20자 이하만 최대 10개를 `visit_search_tag`에, 설명(200자)은 `visit_search_doc`에 저장한다.
   - 이어서 `장소: …/태그: …/설명: …` 문서를 `RETRIEVAL_DOCUMENT`로 임베딩해 단위 벡터(float32 리틀 엔디언)와 모델 이름을 `visit_search_doc`에 저장한다. 메모 원문과 동행은 이 문서에 넣지 않는다. 임베딩만 실패하면 태그는 저장하고 벡터는 비운다(`DONE`). 다음 색인 때 다시 만든다.
-  - 사진·장소명·메모가 모두 없으면 `SKIPPED`, Gemini 실패는 5초·60초 뒤 재시도하고 3회째에 `FAILED`다. AI가 꺼져 있으면 대기 상태로 남는다. 서버에서 AI를 켜는 것이 확정 방문의 썸네일·장소명·메모를 외부에 보내는 데 대한 운영자 결정이며, 사용자별 동의 설정은 아직 없다(데모 서버는 합성·공개 샘플만 사용).
+  - 사진·장소명·메모가 모두 없으면 `SKIPPED`, Gemini 실패는 5초·60초 뒤 재시도하고 3회째에 `FAILED`다. AI가 꺼져 있으면 대기 상태로 남는다. AI 분석은 서비스의 일부로, 첫 로그인 때 받는 필수 약관 설명에 Gemini로 보내는 항목(썸네일·장소명·메모·검색어, 동행인 제외)을 적어 알린다. 별도의 선택 동의는 두지 않는다(V22에서 `ai_consent` 제거).
   - 태그와 설명은 화면과 `Visit` 응답에 보이지 않는다. 검색과 일기 초안에만 쓴다.
 - `GET /api/v1/ai/capabilities`는 `{search, vectorSearch, journalDraft}`를 돌려준다. `vectorSearch`는 AI와 임베딩 설정이 모두 켜져 있을 때 true다.
 - **검색.** `GET /api/v1/visits/page`와 `GET /api/v1/journals/page`는 선택적인 `q`(앞뒤 공백 제거 후 1~50자, 넘으면 `400`)를 받는다. 커서는 `q`까지 같은 조건에서만 유효하다.

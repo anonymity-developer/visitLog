@@ -216,13 +216,21 @@ time {
   color: var(--primary);
 }
 
-.user-pill select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  min-height: 0;
-  opacity: 0;
+.user-pill {
+  border: 0;
+  font-family: inherit;
   cursor: pointer;
+}
+
+.user-pill img.avatar {
+  object-fit: cover;
+}
+
+.user-pill .user-name {
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .main {

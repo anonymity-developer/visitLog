@@ -20,7 +20,9 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(authInterceptor).addPathPatterns("/api/v1/**");
+        registry.addInterceptor(authInterceptor).addPathPatterns("/api/v1/**")
+                // Sign-in steps work without a session; /auth/me still needs one.
+                .excludePathPatterns("/api/v1/auth/config", "/api/v1/auth/kakao/**", "/api/v1/auth/logout");
     }
 
     @Override
