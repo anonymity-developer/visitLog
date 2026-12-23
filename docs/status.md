@@ -23,7 +23,7 @@
 | --- | --- |
 | 백엔드 H2 테스트 | 통과. 127개, 실패 0 (126개 시점 전체 3회 연속) (`AiFlowTest`, `VisitSearchTest`, `GeminiClientTest`, `MigrationTest` V15) |
 | 대기열 시각 반올림 문제 | 수정. Windows에서 같은 시계 틱에 쓴 `DATETIME(6)` 값이 반올림돼 "아직 미래"로 보이던 문제(전체 테스트에서 백필 테스트가 매번 실패). `Inputs.nowUtc()`를 마이크로초로 자름 |
-| MySQL `*IT` (`mvn verify`, Testcontainers) | 미실행(Docker 없음) |
+| MySQL `*IT` (`mvn verify`, Testcontainers) | 통과. PR #21 CI `Backend verify`(커밋 `8c967fd`, [실행 기록](https://github.com/anonymity-developer/visitLog/actions/runs/51219501303)). `MySqlVisitSearchIT`·`MySqlAiFlowIT` 포함. 로컬에서는 미실행 |
 | 프런트 `npm run build` | 통과 |
 | GMS 연관어 확장(실제 프롬프트, 사용자가 확인 스크립트 실행) | 통과. 햄버거 → 버거·피자·치킨·패스트푸드·양식·수제버거…, 조용한 곳 → 한적한곳·산책로·공원·북카페·미술관… |
 | GMS 임베딩 모델 | `gemini-embedding-001` 400(미지원). `gemini-embedding-2` 768차원 OK, OpenAI `text-embedding-3-small/large`도 OK. `gemini-embedding-2` 채택 |
