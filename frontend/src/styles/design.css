@@ -1267,9 +1267,10 @@ textarea:disabled {
   font-weight: 700;
 }
 
-.section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
-.section-head .section-title { margin: 0; }
-.section-head-actions { display: flex; flex: none; gap: 6px; }
+/* A section title with its actions (수정·삭제) on the right. Not .section-head: that is Home's bigger heading. */
+.section-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
+.section-bar .section-title { margin: 0; }
+.section-bar-actions { display: flex; flex: none; gap: 6px; }
 
 .section-title .count {
   color: var(--text-3);

@@ -241,9 +241,9 @@ onBeforeUnmount(() => (unmounted = true))
     </template>
 
     <section v-else class="visit-section" aria-labelledby="visit-record-title">
-      <div class="section-head">
+      <div class="section-bar">
         <h2 id="visit-record-title" class="section-title">기록</h2>
-        <div class="section-head-actions">
+        <div class="section-bar-actions">
           <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
           <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="askDelete">삭제</button>
         </div>

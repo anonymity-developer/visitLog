@@ -274,9 +274,9 @@ onBeforeUnmount(() => controller?.abort())
 
   <div v-else class="day-layout">
     <section v-if="!showForm" class="day-section" aria-labelledby="day-journal-title">
-      <div class="section-head">
+      <div class="section-bar">
         <h2 id="day-journal-title" class="section-title">일기</h2>
-        <div v-if="journal" class="section-head-actions">
+        <div v-if="journal" class="section-bar-actions">
           <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
           <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
         </div>
