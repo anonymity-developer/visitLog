@@ -10,6 +10,9 @@ spring:
     password: ""
 
 visitlog:
+  auth:
+    demo-header:
+      enabled: true # Most API tests act as demo users through X-User-Id; AuthFlowTest covers the cookie path.
   storage:
     dir: target/test-storage/${random.uuid}
     cleanup:

@@ -42,6 +42,13 @@ services:
       VISITLOG_AI_API_KEY: ${GMS_KEY:-}
       VISITLOG_AI_MODEL: ${VISITLOG_AI_MODEL:-gemini-3.8-flash}
       VISITLOG_AI_EMBEDDING_ENABLED: ${VISITLOG_AI_EMBEDDING_ENABLED:-true}
+      # Kakao login through the Vite proxy; register this redirect URI in the Kakao developer console.
+      VISITLOG_AUTH_KAKAO_CLIENT_SECRET: ${VISITLOG_AUTH_KAKAO_CLIENT_SECRET:-}
+      VISITLOG_AUTH_KAKAO_REDIRECT_URI: ${VISITLOG_AUTH_KAKAO_REDIRECT_URI:-http://localhost:5173/api/v1/auth/kakao/callback}
+      # Browsers keep Secure cookies on http://localhost, so local development can stay secure.
+      VISITLOG_AUTH_COOKIE_SECURE: ${VISITLOG_AUTH_COOKIE_SECURE:-true}
+      # Local development only: demo users by X-User-Id header next to Kakao login.
+      VISITLOG_AUTH_DEMO_HEADER_ENABLED: ${VISITLOG_AUTH_DEMO_HEADER_ENABLED:-true}
       VISITLOG_STORAGE_CLEANUP_ENABLED: ${VISITLOG_STORAGE_CLEANUP_ENABLED:-true}
     volumes:
       - photo-data:/data/photos

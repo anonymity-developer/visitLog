@@ -1,6 +1,5 @@
 import type { Draft, MovePhotosRequest, OpenUpload, Photo, UploadBatch, UploadResponse } from '../types/api'
-import { getCurrentUserId } from '../composables/useCurrentUser'
-import { API_BASE, ApiRequestError, apiRequest, networkError, parseErrorBody, type ApiResponse } from './client'
+import { API_BASE, ApiRequestError, apiRequest, authHeaders, networkError, parseErrorBody, type ApiResponse } from './client'
 
 export type UploadOptions = ({ idempotencyKey: string; batchId?: never } | { batchId: number; idempotencyKey?: never }) & {
   imageAnalysis?: boolean
@@ -21,8 +20,7 @@ export function uploadPhotos(files: File[], options: UploadOptions): Promise<Api
     const xhr = new XMLHttpRequest()
     const path = options.batchId === undefined ? '/uploads' : `/uploads/${options.batchId}/photos`
     xhr.open('POST', `${API_BASE}${path}`)
-    xhr.setRequestHeader('Accept', 'application/json')
-    xhr.setRequestHeader('X-User-Id', String(getCurrentUserId()))
+    for (const [name, value] of Object.entries(authHeaders({ Accept: 'application/json' }))) xhr.setRequestHeader(name, value)
     if (options.idempotencyKey) xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey)
 
     xhr.upload.onprogress = (event) => {

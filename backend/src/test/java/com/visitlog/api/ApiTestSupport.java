@@ -61,7 +61,7 @@ public abstract class ApiTestSupport {
 
     @BeforeEach
     void cleanDatabase() {
-        for (String table : List.of("search_interpretation", "visit_search_tag", "visit_search_doc", "visit_tagging", "visit_photo", "visit", "draft_photo", "visit_draft", "photo", "place",
+        for (String table : List.of("user_session", "search_interpretation", "visit_search_tag", "visit_search_doc", "visit_tagging", "visit_photo", "visit", "draft_photo", "visit_draft", "photo", "place",
                 "analysis_job", "upload_batch")) {
             jdbc.sql("DELETE FROM " + table).update();
         }

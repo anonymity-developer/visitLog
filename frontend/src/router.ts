@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { loadCurrentUser, setSignedOutHandler, useCurrentUser } from './composables/useCurrentUser'
 
 function todayInKorea() {
   return new Intl.DateTimeFormat('sv-SE', {
@@ -12,6 +13,8 @@ function todayInKorea() {
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/welcome', name: 'welcome', component: () => import('./views/WelcomeView.vue'), meta: { title: '시작하기' } },
+    { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: '로그인', public: true } },
     { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: 'Home' } },
     { path: '/upload', name: 'upload', component: () => import('./views/UploadView.vue'), meta: { title: '사진 올리기' } },
     {
@@ -53,6 +56,30 @@ export const router = createRouter({
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: '없는 페이지' } },
   ],
   scrollBehavior: (to) => to.hash ? { el: to.hash } : { top: 0 },
+})
+
+// Every screen except the login page needs a signed-in user (Kakao session, or a demo user where allowed).
+router.beforeEach(async (to) => {
+  const { isSignedIn, needsOnboarding } = useCurrentUser()
+  if (!isSignedIn.value) {
+    try {
+      await loadCurrentUser()
+    } catch {
+      // Server unreachable: let the screen load and show its own error.
+      return true
+    }
+  }
+  if (to.meta.public) return isSignedIn.value && to.name === 'login' ? { path: '/' } : true
+  if (!isSignedIn.value) return { name: 'login', query: to.fullPath === '/' ? {} : { next: to.fullPath } }
+  // A new member chooses a nickname and agrees to the terms before using the app.
+  if (needsOnboarding.value && to.name !== 'welcome') return { name: 'welcome' }
+  if (!needsOnboarding.value && to.name === 'welcome') return { path: '/' }
+  return true
+})
+
+setSignedOutHandler(() => {
+  const current = router.currentRoute.value
+  if (current.name !== 'login') void router.replace({ name: 'login' })
 })
 
 router.afterEach((to) => {

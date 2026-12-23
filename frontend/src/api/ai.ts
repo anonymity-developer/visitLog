@@ -4,6 +4,11 @@ import { apiRequest } from './client'
 const DISABLED: AiCapabilities = { search: false, vectorSearch: false, journalDraft: false }
 let capabilities: Promise<AiCapabilities> | null = null
 
+/** Forgets the cached answer: AI features depend on who is signed in and on their AI consent. */
+export function resetAiCapabilities() {
+  capabilities = null
+}
+
 /** AI availability, fetched once per session. A failed check hides AI controls and is retried next call. */
 export function getAiCapabilities(): Promise<AiCapabilities> {
   capabilities ??= apiRequest<AiCapabilities>('GET', '/ai/capabilities').catch(() => {
