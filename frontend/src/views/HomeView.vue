@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
   <h1 class="sr-only">기록장</h1>
 
   <RouterLink to="/search" class="search-entry home-search press">
-    <Search :size="18" aria-hidden="true" /> 장소, 음식, 메모, 일기로 찾기
+    <Search :size="18" aria-hidden="true" /> 내 기록에서 무엇을 찾을까요?
   </RouterLink>
 
   <!-- Monthly summary -->
