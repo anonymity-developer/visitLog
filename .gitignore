@@ -48,3 +48,7 @@ Thumbs.db
 # Claude Code local
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Presentation and submission files (real photos, large binaries)
+/docs/발표/
+/제출/
