@@ -180,7 +180,12 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 ### 장소 검색과 확정
 
-- `GET /api/v1/places/search`는 `mode=keyword|address|nearby`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center}`다. 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
+- `GET /api/v1/places/search`는 `mode=keyword|address|nearby|suggest`, 검색어 `q`, 선택적인 `draftId`와 `wide`, 주변 검색용 `category=food|cafe|tourism|culture`를 받는다. 응답은 `{items, center, mine}`다(`mine`은 `suggest`에서만 채운다). 사용자 소유 초안의 사진 좌표만 검색 중심으로 쓴다.
+- **주변 장소 추천 (`mode=suggest&draftId=`).** 초안 사진에 좌표가 있으면 초안 카드에 "이 근처 장소일까요?"를 보여 준다. 좌표가 없으면 빈 결과다.
+  - `mine`: 내가 저장한 장소(임시 "사진 촬영 위치" 제외) 중 사진에서 300m 안의 것, 가까운 순 최대 3곳, `{place, distanceMeters}`. 카카오 분류 그룹이 없는 장소(예: `교육,학문 > 교육단체`)는 카카오 주변 검색으로 찾을 수 없어서 내 장소로 보완한다. 고르면 그 장소를 바로 쓴다.
+  - `items`: 카카오 분류 그룹 `FD6`·`CE7`·`AT4`·`CT1`·`AC5`·`SW8`·`AD5`를 각각 주변 검색해 300m 안의 장소를 합치고 가까운 순 최대 5곳. 내가 이미 저장한 카카오 장소는 `mine`으로만 보인다. 결과는 사진 좌표(약 10m 칸) 기준으로 10분 메모리 캐시한다. 일부 그룹 호출이 실패하면 나머지로 답하고, 모두 실패하면 오류를 돌려준다.
+  - 카카오 결과를 고르면 `POST /api/v1/places/import`에 `mode=suggest`, `draftId`로 보내 기존 가져오기와 같이 검증한다.
+  - 상가 밀집 지역에서는 GPS 오차로 실제 장소가 5곳 밖으로 밀릴 수 있다. 그때는 장소 고르기의 이름 검색을 쓴다.
 - `POST /api/v1/places/import`는 검색 조건, `providerPlaceId`, 사용자가 확인한 `name`, 선택적 `latitude`·`longitude`를 받아 `Place`를 반환한다. 같은 사용자·제공처·장소 ID는 같은 장소를 다시 사용하고, 이번 요청의 이름과 좌표(있을 때)로 바꾼 뒤 내 장소 목록에 다시 표시한다. 이 장소를 쓰는 기존 기록에도 반영된다. `address`는 서버가 다시 조회한 검색 결과의 주소를 저장한다. 카카오 결과를 고르면 화면이 결과의 상호를 별명 입력란에, 결과 좌표를 핀에 미리 채운다. 사용자는 저장 전에 별명과 핀을 고치거나 사진 촬영 위치로 바꿀 수 있고, 기록에는 카카오 장소 ID와 사용자가 확인한 별명·핀을 저장한다. 제공처 장소 ID가 없는 주소 결과는 직접 쓴 별명과 결과 주소로 `POST /api/v1/places`에 저장한다. 내 장소 목록과 장소 선택 칸은 이름 아래에 주소를 표시한다. 검색 결과의 `categoryCode`(카카오 그룹 코드, 예: `FD6`, `CE7`, 없으면 null)와 `category`(카카오 분류 경로, 예: `음식점 > 한식`)도 서버가 다시 조회한 결과에서 장소의 `categoryCode`·`categoryName`으로 저장한다. 분류는 카카오 값을 그대로 쓰고 사용자가 고치지 않는다. 직접 찍은 장소와 주소 결과로 만든 장소는 둘 다 null이다. [카카오 장소 정보 저장 안내](https://devtalk.kakao.com/t/api/152312/2)
 - 키 미설정 `503 PLACE_SEARCH_DISABLED`, 공급자 요청 제한 `429 PLACE_RATE_LIMITED`, 조회 실패 `502 PLACE_SEARCH_UNAVAILABLE`, 선택한 결과 변경 `409 PLACE_RESULT_CHANGED`에서 직접 장소 등록을 사용할 수 있다.
 

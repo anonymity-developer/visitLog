@@ -3,6 +3,7 @@ package com.visitlog.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
@@ -27,6 +28,7 @@ class PlaceSearchTest extends ApiTestSupport {
     private static final HttpServer SERVER = mockServer();
     private static final AtomicInteger UPSTREAM_STATUS = new AtomicInteger(200);
     private static final AtomicReference<String> UPSTREAM_REQUEST = new AtomicReference<>();
+    private static final AtomicInteger UPSTREAM_CALLS = new AtomicInteger();
     private static final String POI = """
             {"documents":[{"id":"12345","place_name":"합성 카페","road_address_name":"샘플로 5",
             "category_name":"음식점 > 카페","category_group_code":"CE7","x":"127.001","y":"37.001","distance":"97"}]}
@@ -51,6 +53,7 @@ class PlaceSearchTest extends ApiTestSupport {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/v2/local/search/", exchange -> {
                 try (exchange) {
+                    UPSTREAM_CALLS.incrementAndGet();
                     UPSTREAM_REQUEST.set(exchange.getRequestURI().toString() + " | "
                             + exchange.getRequestHeaders().getFirst("Authorization"));
                     int code = UPSTREAM_STATUS.get();
@@ -102,6 +105,44 @@ class PlaceSearchTest extends ApiTestSupport {
         assertThat(address.at("/items/0/name").asText()).isEqualTo("합성 주소");
         assertThat(address.at("/items/0/providerPlaceId").isNull()).isTrue();
         assertThat(json(getAs(USER_A, "/api/v1/places").andExpect(status().isOk())).size()).isZero();
+    }
+
+    @Test
+    void suggestsTheClosestNearbyPlacesOnceAndImportsThePickedOne() throws Exception {
+        long withGps = upload(USER_A, "suggest-gps", jpegs("suggest-gps", 1)).path("draftIds").get(0).asLong();
+        jdbc.sql("UPDATE photo SET latitude = 37.61, longitude = 127.61 WHERE id IN "
+                + "(SELECT photo_id FROM draft_photo WHERE draft_id = :d)").param("d", withGps).update();
+        String url = "/api/v1/places/search?mode=suggest&draftId=" + withGps;
+        getAs(USER_B, url).andExpect(status().isNotFound());
+
+        UPSTREAM_CALLS.set(0);
+        var first = json(getAs(USER_A, url).andExpect(status().isOk()));
+        // Seven Kakao category groups are asked; the same place is listed once.
+        assertThat(UPSTREAM_CALLS.get()).isEqualTo(7);
+        assertThat(first.get("mine")).isEmpty();
+        assertThat(first.get("items")).hasSize(1);
+        assertThat(first.at("/items/0/providerPlaceId").asText()).isEqualTo("12345");
+        assertThat(first.at("/items/0/distanceMeters").asInt()).isEqualTo(97);
+        getAs(USER_A, url).andExpect(status().isOk());
+        assertThat(UPSTREAM_CALLS.get()).isEqualTo(7); // cached
+
+        // Picking a suggestion goes through the usual import, which re-checks the result.
+        var place = json(postJson(USER_A, "/api/v1/places/import", Map.of("providerPlaceId", "12345",
+                "mode", "suggest", "draftId", withGps, "wide", false, "name", "합성 카페",
+                "latitude", 37.6105, "longitude", 127.6105)).andExpect(status().isOk()));
+        assertThat(place.get("categoryCode").asText()).isEqualTo("CE7");
+        assertThat(UPSTREAM_CALLS.get()).isEqualTo(7);
+
+        // Once saved (pin about 70m away), the place comes back as the user's own nearby place, not as Kakao's.
+        var again = json(getAs(USER_A, url).andExpect(status().isOk()));
+        assertThat(again.at("/mine/0/place/id").asLong()).isEqualTo(place.get("id").asLong());
+        assertThat(again.at("/mine/0/distanceMeters").asInt()).isBetween(50, 90);
+        assertThat(again.get("items")).isEmpty();
+
+        long noGps = upload(USER_A, "suggest-none", jpegs("suggest-none", 1)).path("draftIds").get(0).asLong();
+        getAs(USER_A, "/api/v1/places/search?mode=suggest&draftId=" + noGps).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+        assertThat(UPSTREAM_CALLS.get()).isEqualTo(7);
     }
 
     @Test
