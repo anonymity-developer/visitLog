@@ -84,6 +84,8 @@ export function authHeaders(headers: Record<string, string> = {}): Record<string
 export interface RequestOptions {
   query?: Record<string, QueryValue>
   json?: unknown
+  /** Multipart body; the browser sets its Content-Type with the boundary. */
+  form?: FormData
   signal?: AbortSignal
 }
 
@@ -98,10 +100,12 @@ export async function apiRequestWithStatus<T>(
   options: RequestOptions = {},
 ): Promise<ApiResponse<T>> {
   const headers: Record<string, string> = authHeaders({ Accept: 'application/json' })
-  let body: string | undefined
+  let body: string | FormData | undefined
   if (options.json !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(options.json)
+  } else if (options.form !== undefined) {
+    body = options.form
   }
 
   let response: Response

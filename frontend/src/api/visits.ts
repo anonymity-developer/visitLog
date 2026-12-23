@@ -32,6 +32,28 @@ export const getVisit = (visitId: number, signal?: AbortSignal) =>
 export const updateVisit = (visitId: number, request: UpdateVisitRequest) =>
   apiRequest<Visit>('PATCH', `/visits/${visitId}`, { json: request })
 
+/** One photo slot of an edited visit, in display order (first is the cover): kept by id, or a new file. */
+export type VisitPhotoSlot = { photoId: number } | { file: File }
+
+/**
+ * PUT /visits/{id}/photos: keeps, drops, adds and reorders the visit's photos in one request and bumps its
+ * version. New files go in as `photos` and are placed by `new:i` in `order`.
+ */
+export function replaceVisitPhotos(visitId: number, version: number, slots: VisitPhotoSlot[]) {
+  const form = new FormData()
+  form.append('version', String(version))
+  let next = 0
+  for (const slot of slots) {
+    if ('photoId' in slot) {
+      form.append('order', String(slot.photoId))
+    } else {
+      form.append('photos', slot.file, slot.file.name)
+      form.append('order', `new:${next++}`)
+    }
+  }
+  return apiRequest<Visit>('PUT', `/visits/${visitId}/photos`, { form })
+}
+
 /** Permanently removes the visit with its source draft and photos. */
 export const deleteVisit = (visitId: number, version: number) =>
   apiRequest<void>('DELETE', `/visits/${visitId}`, { query: { version } })
