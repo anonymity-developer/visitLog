@@ -141,7 +141,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
 }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-mood) { font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.has-visit) { box-shadow: inset 0 0 0 2px var(--primary); font-weight: 700; }
-.mood-wrap :deep(.vc-day-content.mood-cell.is-selected) { box-shadow: inset 0 0 0 2.5px var(--text); font-weight: 700; }
+.mood-wrap :deep(.vc-day-content.mood-cell.is-selected) { box-shadow: inset 0 0 0 2.5px var(--red); font-weight: 700; }
 .mood-wrap :deep(.vc-day-content.mood-cell.is-today-cell .mood-num) { color: var(--primary); font-weight: 700; }
 .mood-wrap :deep(.vc-day.is-not-in-month .mood-cell) { opacity: 1; color: var(--text-4); font-weight: 400; box-shadow: none; background: none !important; pointer-events: none; }
 .mood-wrap :deep(.vc-day.is-not-in-month .mood-num) { opacity: 1; color: var(--text-4); }
