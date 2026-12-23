@@ -178,7 +178,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 ### 내 별점과 하루 일기
 
-- 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 방문 소감으로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
+- 초안과 방문에 `rating`을 추가한다. 정수 1~5 또는 미입력(`null`)이며, 편집 요청에서 키를 생략하면 저장된 별점을 유지하고 명시적 `null`로 지울 수 있다. 기존 `note`는 화면에서 `메모`로 이어 쓰고, 확정 시 초안의 별점과 메모를 함께 저장한다.
 - `GET /api/v1/journals?from&to`는 양 끝을 포함한 기간의 내 일기 목록을 날짜 오름차순으로 반환한다. `GET /api/v1/journals/{localDate}`는 해당 날짜의 `{localDate, version, title, body, mood}` 또는 `404`를 반환한다.
 - `PUT /api/v1/journals/{localDate}`에 `{version, title, body, mood}`를 보낸다. 새 일기는 `version: null`로 요청하고 `201`, 수정은 현재 버전으로 요청하고 `200`을 받는다. 제목(필수, 100자)과 감정(필수)을 보내고, 내용(`body`)은 4,000자까지 선택이다. 감정은 `LOVED`, `JOYFUL`, `EXCITED`, `CALM`, `NEUTRAL`, `DISAPPOINTED`, `SAD`, `TIRED` 중 하나다. 제목이나 감정이 없으면 `400`이다. 이 규칙 전에 저장된 감정·제목 없는 일기는 그대로 조회되며, 수정할 때 두 항목을 채운다.
 - `DELETE /api/v1/journals/{localDate}?version=N`는 내 일기를 삭제하고 `204`를 반환한다. 저장·삭제 시 버전 충돌은 `409`다. 일기는 방문과 독립적이라 방문을 삭제하거나 다른 날짜로 옮겨도 유지된다.

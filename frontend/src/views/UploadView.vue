@@ -76,7 +76,7 @@ function onFilesChosen(event: Event) {
   input.value = ''
   if (!chosen.length) return
   const room = MAX_FILES - picked.value.length
-  if (chosen.length > room) toast.show(`한 번에 ${MAX_FILES}장까지예요. 앞의 ${room}장만 담았어요.`)
+  if (chosen.length > room) toast.show(`한 번에 올릴 수 있는 사진은 ${MAX_FILES}장까지예요. 앞의 ${room}장만 담았어요.`)
   picked.value = [
     ...picked.value,
     ...chosen.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file), broken: false })),
@@ -137,7 +137,7 @@ async function upload() {
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      toast.show('업로드를 취소했어요.')
+      toast.show('올리기를 취소했어요.')
     } else if (isApiError(error, 'VALIDATION') && error.details.some(isRejectedFile)) {
       // No valid file at all: the server lists every rejection in details and creates no batch.
       rejectedAll.value = error.details.filter(isRejectedFile)
@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
 
   <div v-if="plannedPlace" class="planned-place" role="status">
     <span>
-      <strong>{{ plannedPlace.name }}</strong> 기록 남기기
+      <strong>{{ plannedPlace.name }}</strong> 사진 올리기
       <small>사진을 올리면 초안에서 이 장소로 바로 지정할 수 있어요.</small>
     </span>
     <button type="button" class="icon-close" aria-label="장소 지정 안 하기" @click="dropPlannedPlace"><X :size="18" aria-hidden="true" /></button>

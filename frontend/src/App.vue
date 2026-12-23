@@ -74,7 +74,7 @@ function goBack() {
       <RouterLink to="/days" class="tab" active-class="is-active" aria-label="하루" :class="{ 'is-active': route.name === 'day' }">
         <CalendarDays :size="24" aria-hidden="true" />Days
       </RouterLink>
-      <button type="button" class="tab tab-upload" :class="{ 'is-active': route.name === 'upload' }" aria-label="기록 남기기"
+      <button type="button" class="tab tab-upload" :class="{ 'is-active': route.name === 'upload' }" aria-label="사진 올리기"
         aria-haspopup="dialog" @click="creating = true">
         <span class="tab-icon"><Plus :size="20" stroke-width="2.6" aria-hidden="true" /></span>Upload
       </button>

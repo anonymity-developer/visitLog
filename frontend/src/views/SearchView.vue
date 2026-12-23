@@ -234,7 +234,7 @@ const nothing = computed(() => !visitsLoading.value && !journalsLoading.value &&
         </li>
       </ul>
     </template>
-    <p v-else id="recent-title" class="search-hint">가 본 곳, 먹은 음식, 같이 간 사람, 메모나 일기에 쓴 말로 찾아 보세요.</p>
+    <p v-else id="recent-title" class="search-hint">가 본 곳, 먹은 음식, 같이 간 사람, 메모이나 일기에 쓴 말로 찾아 보세요.</p>
   </section>
 
   <template v-else>

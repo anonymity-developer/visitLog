@@ -59,7 +59,7 @@ const dirty = computed(() =>
 )
 /** Title and mood are required; the body is optional. */
 const missing = computed(() => [
-  ...(form.mood ? [] : ['오늘의 감정']),
+  ...(form.mood ? [] : ['감정']),
   ...(form.title.trim() ? [] : ['제목']),
 ])
 const hasContent = computed(() => missing.value.length === 0)
@@ -301,7 +301,7 @@ onBeforeUnmount(() => controller?.abort())
     <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
       <fieldset :disabled="busy !== null || drafting" class="journal-fields">
         <fieldset class="mood-group">
-          <legend class="journal-label">오늘의 감정 <em class="optional">필수</em></legend>
+          <legend class="journal-label">감정 <em class="optional">필수</em></legend>
           <div class="moods">
             <label v-for="mood in MOODS" :key="mood.value" class="mood-choice">
               <input v-model="form.mood" type="radio" name="journal-mood" :value="mood.value" />
@@ -364,7 +364,7 @@ onBeforeUnmount(() => controller?.abort())
       </ul>
       <div v-else class="section-empty">
         <span>이날 남긴 기록이 없어요.</span>
-        <RouterLink to="/upload" class="button button-small">기록 남기기</RouterLink>
+        <RouterLink to="/upload" class="button button-small">사진 올리기</RouterLink>
       </div>
     </section>
   </div>

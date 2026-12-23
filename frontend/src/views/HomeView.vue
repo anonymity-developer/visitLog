@@ -188,8 +188,8 @@ onBeforeUnmount(() => {
   <section v-else-if="!visits.length" class="card empty">
     <span class="empty-icon"><ImagePlus :size="28" aria-hidden="true" /></span>
     <h2>첫 기록을 남겨 보세요</h2>
-    <p>여행 사진을 한꺼번에 올리면 촬영 시간과 위치로 기록을 나눠 드려요.</p>
-    <RouterLink to="/upload" class="button button-primary button-block">기록 남기기</RouterLink>
+    <p>여행 사진을 한꺼번에 올리면 촬영 시각과 위치로 기록을 나눠 드려요.</p>
+    <RouterLink to="/upload" class="button button-primary button-block">사진 올리기</RouterLink>
   </section>
 
   <template v-else>

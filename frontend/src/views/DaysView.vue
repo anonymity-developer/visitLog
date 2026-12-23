@@ -183,7 +183,7 @@ const empty = computed(() => !initialLoading.value && !error.value && days.value
   <StateMessage v-else-if="error && !days.length" kind="error" title="하루 기록을 불러오지 못했어요" :description="error" @retry="reset" />
   <StateMessage v-else-if="empty && year !== null" kind="empty" :title="`${periodLabel}에는 기록한 날이 없어요`" />
   <StateMessage v-else-if="empty" kind="empty" title="아직 기록한 날이 없어요" description="사진을 올리거나 일기를 쓰면 하루가 쌓여요.">
-    <RouterLink to="/upload" class="button button-primary">기록 남기기</RouterLink>
+    <RouterLink to="/upload" class="button button-primary">사진 올리기</RouterLink>
   </StateMessage>
 
   <ol v-else class="days" aria-label="날짜별 기록">

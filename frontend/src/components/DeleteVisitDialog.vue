@@ -35,7 +35,7 @@ function onEscape(event: Event) {
     <div class="actions">
       <button type="button" class="button" autofocus :disabled="deleting" @click="dialog?.close()">취소</button>
       <button type="button" class="button button-danger" :disabled="deleting" @click="emit('confirm')">
-        {{ deleting ? '삭제하는 중…' : '완전히 삭제' }}
+        {{ deleting ? '삭제하는 중…' : '삭제' }}
       </button>
     </div>
   </dialog>

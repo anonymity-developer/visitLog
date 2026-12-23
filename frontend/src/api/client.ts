@@ -138,7 +138,7 @@ const CODE_MESSAGES: Record<string, string> = {
   AI_DISABLED: '지금은 AI 기능을 쓸 수 없어요.',
   AI_RATE_LIMITED: '잠시 후 다시 시도해 주세요.',
   AI_UNAVAILABLE: 'AI가 응답하지 않았어요. 잠시 후 다시 시도해 주세요.',
-  NO_VISITS: '이 날 확정한 방문이 없어요.',
+  NO_VISITS: '이날 기록이 없어요.',
   INTERNAL_ERROR: SERVER_ERROR_MESSAGE,
   SERVER_ERROR: SERVER_ERROR_MESSAGE,
 }

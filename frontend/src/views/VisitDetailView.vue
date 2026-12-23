@@ -255,7 +255,7 @@ onBeforeUnmount(() => (unmounted = true))
           <dd>{{ visit.companion }}</dd>
         </div>
         <div v-if="visit.note">
-          <dt>소감</dt>
+          <dt>메모</dt>
           <dd class="pre-line">{{ visit.note }}</dd>
         </div>
         <div v-if="visit.rating">
@@ -270,7 +270,7 @@ onBeforeUnmount(() => (unmounted = true))
           </dd>
         </div>
       </dl>
-      <p v-else class="muted">아직 남긴 소감이나 별점이 없어요.</p>
+      <p v-else class="muted">아직 남긴 메모이나 별점이 없어요.</p>
       <ExternalRating v-if="visit.place" :place="visit.place" />
       </div>
     </section>
@@ -286,7 +286,7 @@ onBeforeUnmount(() => (unmounted = true))
 
     <!-- The place page lists every review here; this only points to it. -->
     <RouterLink v-if="visit.place && previousVisits.length" :to="`/places/${visit.place.id}`" class="all-reviews press">
-      <span>이 장소의 리뷰 모두 보기 <span class="tnum muted">{{ previousVisits.length + 1 }}</span></span>
+      <span>이 장소의 기록 모두 보기 <span class="tnum muted">{{ previousVisits.length + 1 }}</span></span>
       <ChevronRight :size="20" aria-hidden="true" />
     </RouterLink>
 
