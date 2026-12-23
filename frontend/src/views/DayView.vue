@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { draftJournal } from '../api/ai'
 import { errorMessage, isApiError } from '../api/client'
-import { deleteJournal, getJournal, MOODS, saveJournal, type Journal, type Mood } from '../api/journals'
+import { deleteJournal, getJournal, MOODS, moodFor, saveJournal, type Journal, type Mood } from '../api/journals'
 import { listVisits } from '../api/visits'
 import DayPhotoCarousel from '../components/DayPhotoCarousel.vue'
 import StateMessage from '../components/StateMessage.vue'
@@ -26,6 +26,11 @@ const state = ref<'loading' | 'ready' | 'error'>('loading')
 const busy = ref<'save' | 'delete' | null>(null)
 const failure = ref('')
 const conflict = ref(false)
+/** A saved journal opens read-only, like a visit; 수정 switches to the form. */
+const editing = ref(false)
+const editButton = ref<HTMLButtonElement | null>(null)
+const showForm = computed(() => !journal.value || editing.value)
+const savedMood = computed(() => moodFor(journal.value?.mood) ?? null)
 let controller: AbortController | null = null
 
 const ai = useAiCapabilities()
@@ -138,17 +143,45 @@ async function persist(action: 'save' | 'delete') {
       }, signal)
       if (signal.aborted) return
       fill(next)
+      await closeEdit()
       toast.show(current ? '일기를 수정했어요.' : '일기를 저장했어요.')
     }
   } catch (error) {
     if (signal.aborted) return
     conflict.value = isApiError(error, 'VERSION_CONFLICT', 'NOT_FOUND')
     failure.value = conflict.value
-      ? '일기가 다른 곳에서 바뀌었어요. 작성한 내용은 화면에 남아 있어요.'
+      ? action === 'delete'
+        ? '일기가 다른 곳에서 바뀌었어요. 최신 일기를 불러온 뒤 다시 시도해 주세요.'
+        : '일기가 다른 곳에서 바뀌었어요. 작성한 내용은 화면에 남아 있어요.'
       : errorMessage(error)
   } finally {
     if (!signal.aborted) busy.value = null
   }
+}
+
+function startEdit() {
+  fill(journal.value)
+  failure.value = ''
+  conflict.value = false
+  editing.value = true
+}
+
+async function closeEdit() {
+  const wasEditing = editing.value
+  editing.value = false
+  conflict.value = false
+  if (!wasEditing) return
+  await nextTick()
+  editButton.value?.focus()
+}
+
+/** Cancel: a new journal clears the form; an edit drops the changes and shows the saved journal. */
+async function cancelForm() {
+  const outdated = conflict.value
+  fill(journal.value)
+  failure.value = ''
+  await closeEdit()
+  if (outdated) await load()
 }
 
 async function reloadLatest() {
@@ -171,6 +204,7 @@ useLeaveGuard(() => dirty.value, leaveMessage)
 onBeforeRouteUpdate(() => !dirty.value || window.confirm(leaveMessage))
 watch(() => props.localDate, (date) => {
   selectedDate.value = date
+  editing.value = false
   void load()
 }, { immediate: true })
 onBeforeUnmount(() => controller?.abort())
@@ -193,10 +227,37 @@ onBeforeUnmount(() => controller?.abort())
 
   <div v-else class="day-layout">
     <DayPhotoCarousel :visits="visits" />
-    <form class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
+    <section v-if="journal && !showForm" class="panel">
+      <div class="form-head">
+        <h2 class="panel-title">일기 내용</h2>
+        <div class="form-head-actions">
+          <button ref="editButton" type="button" class="button button-small" :disabled="busy !== null" @click="startEdit">수정</button>
+          <button type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
+        </div>
+      </div>
+      <p v-if="failure" class="small text-error" role="alert">
+        {{ failure }}
+        <button v-if="conflict" type="button" class="link-button" :disabled="busy !== null" @click="load">최신 일기 불러오기</button>
+      </p>
+      <dl class="draft-summary">
+        <div v-if="savedMood">
+          <dt>오늘의 감정</dt>
+          <dd><span aria-hidden="true">{{ savedMood.icon }}</span> {{ savedMood.label }}</dd>
+        </div>
+        <div v-if="journal.title">
+          <dt>제목</dt>
+          <dd>{{ journal.title }}</dd>
+        </div>
+        <div v-if="journal.body">
+          <dt>내용</dt>
+          <dd class="pre-line">{{ journal.body }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <form v-else class="panel journal" :aria-busy="busy !== null" @submit.prevent="persist('save')">
       <div class="form-head">
         <h2 class="panel-title">{{ journal ? '일기 수정' : '일기 쓰기' }}</h2>
-        <button v-if="journal" type="button" class="button button-small button-danger" :disabled="busy !== null" @click="persist('delete')">삭제</button>
       </div>
       <fieldset :disabled="busy !== null || drafting" class="journal-fields">
         <fieldset class="mood-group">
@@ -240,7 +301,7 @@ onBeforeUnmount(() => controller?.abort())
       <p v-else-if="failure" class="small text-error" role="alert">{{ failure }}</p>
       <p v-if="missing.length" class="small muted">저장하려면 {{ missing.join(', ') }}이 필요해요.</p>
       <div class="form-actions">
-        <button type="button" class="button" :disabled="!dirty || busy !== null" @click="fill(journal)">취소</button>
+        <button type="button" class="button" :disabled="(!journal && !dirty) || busy !== null" @click="cancelForm">취소</button>
         <button type="submit" class="button button-primary" :disabled="!dirty || !hasContent || busy !== null || drafting">
           {{ busy === 'save' ? '저장 중…' : journal ? '수정' : '저장' }}
         </button>
