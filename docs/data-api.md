@@ -218,6 +218,8 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 ### AI 검색·일기 초안
 
+설계 이유와 규모가 바뀔 때 검토할 것은 [아키텍처의 AI 절](architecture.md#ai-검색과-일기-초안)에 있다.
+
 외부 호출은 SSAFY GMS 프록시의 Gemini Interactions API(`visitlog.ai.endpoint`, 기본 `https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/interactions`, 모델 `gemini-3.8-flash`, `store:false`)와 임베딩 API(`visitlog.ai.embedding.endpoint`, 기본 `.../v1beta/models/gemini-embedding-2:embedContent`, 768차원)를 쓴다. GMS는 `gemini-embedding-001`을 지원하지 않는다. 키는 환경 변수 `GMS_KEY`를 `VISITLOG_AI_API_KEY`로 넘기고, `VISITLOG_AI_ENABLED=true`일 때만 호출한다. 벡터 검색만 끄려면 `VISITLOG_AI_EMBEDDING_ENABLED=false`. 외부 호출은 DB 트랜잭션 밖에서 실행하고, 로그에는 상태 코드만 남긴다.
 
 - **숨은 검색 색인(V15).** 초안을 확정하면 같은 트랜잭션에서 색인 대기 행(`visit_tagging`)을 만든다. 워커는 대기 행이 없는 기존 방문도 차례로 넣는다. 방문 수정에서 장소나 메모가 바뀌면 다시 대기열에 넣는다(별점·날짜·동행만 바뀌면 그대로).
