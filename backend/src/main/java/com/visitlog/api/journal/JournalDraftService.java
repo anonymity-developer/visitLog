@@ -20,8 +20,10 @@ import com.visitlog.api.common.ApiException;
 import com.visitlog.api.common.Inputs;
 
 /**
- * Builds a diary draft for one day from the user's confirmed visits. Nothing is saved. Companion names are never
- * sent, only whether someone came along. The model call runs outside any transaction.
+ * Builds a short diary draft for one day from the user's confirmed visits (place, time, rating, note, weather and the
+ * photos' stored AI tags and scene description), the mood and optional keywords. A day without visits needs keywords
+ * and gets an even shorter draft. Nothing is saved. Companion names are never sent, only whether someone came along.
+ * The model call runs outside any transaction.
  */
 @Service
 public class JournalDraftService {
@@ -31,6 +33,7 @@ public class JournalDraftService {
     /** Bounds the prompt size on unusually busy days. */
     static final int MAX_VISITS = 20;
     static final int NOTE_MAX = 500;
+    static final int KEYWORDS_MAX = 50;
 
     private static final Map<String, String> MOODS = Map.of("LOVED", "아주 좋았음", "JOYFUL", "즐거움",
             "EXCITED", "설렘", "CALM", "평온함", "NEUTRAL", "무난함", "DISAPPOINTED", "아쉬움", "SAD", "슬픔",
@@ -49,15 +52,23 @@ public class JournalDraftService {
     }
 
     private record VisitRow(long id, LocalTime localTime, String placeName, Integer rating, String note,
-                            boolean withCompanion, Integer weatherCode, BigDecimal lowC, BigDecimal highC) {
+                            boolean withCompanion, Integer weatherCode, BigDecimal lowC, BigDecimal highC,
+                            String scene) {
     }
 
-    Draft draft(long userId, LocalDate day) {
+    Draft draft(long userId, LocalDate day, String mood, String keywords) {
+        if (mood != null && !mood.isBlank() && !MOODS.containsKey(mood)) {
+            throw ApiException.validation("mood 값이 올바르지 않습니다.");
+        }
+        String words = keywords == null || keywords.isBlank() ? null : keywords.strip();
+        if (words != null && words.length() > KEYWORDS_MAX) {
+            throw ApiException.validation("키워드는 " + KEYWORDS_MAX + "자 이내로 입력해 주세요.");
+        }
         if (!gemini.available()) {
             throw ApiException.aiDisabled();
         }
-        DayContext context = context(userId, day);
-        if (context.visits().isEmpty()) {
+        DayContext context = context(userId, day, mood == null || mood.isBlank() ? null : MOODS.get(mood), words);
+        if (context.visits().isEmpty() && words == null) {
             throw ApiException.noVisits();
         }
         acquire(userId);
@@ -70,12 +81,14 @@ public class JournalDraftService {
         }
     }
 
-    DayContext context(long userId, LocalDate day) {
+    /** The day's facts; {@code mood} (already in Korean) wins over the saved journal's mood. */
+    DayContext context(long userId, LocalDate day, String mood, String keywords) {
         List<VisitRow> rows = jdbc.sql("""
                         SELECT v.id, v.local_time, v.rating, v.note, v.companion, p.name,
-                               w.weather_code, w.low_c, w.high_c
+                               w.weather_code, w.low_c, w.high_c, d.description
                         FROM visit v
                         LEFT JOIN place p ON p.id = v.place_id AND p.user_id = v.user_id
+                        LEFT JOIN visit_search_doc d ON d.visit_id = v.id
                         LEFT JOIN daily_weather w ON w.local_date = v.local_date AND w.fetched_at IS NOT NULL
                             AND w.latitude = ROUND(p.latitude, 2) AND w.longitude = ROUND(p.longitude, 2)
                         WHERE v.user_id = :u AND v.local_date = :d
@@ -88,7 +101,7 @@ public class JournalDraftService {
                     return new VisitRow(rs.getLong("id"), rs.getObject("local_time", LocalTime.class),
                             rs.getString("name"), rs.getObject("rating", Integer.class), rs.getString("note"),
                             companion != null && !companion.isBlank(), rs.getObject("weather_code", Integer.class),
-                            rs.getBigDecimal("low_c"), rs.getBigDecimal("high_c"));
+                            rs.getBigDecimal("low_c"), rs.getBigDecimal("high_c"), rs.getString("description"));
                 })
                 .list();
         Map<Long, List<String>> tags = tags(rows.stream().map(VisitRow::id).toList());
@@ -96,12 +109,14 @@ public class JournalDraftService {
                 .map(row -> new VisitContext(Inputs.formatTime(row.localTime()), row.placeName(),
                         tags.getOrDefault(row.id(), List.of()),
                         row.rating(), shorten(row.note()), row.withCompanion(),
-                        weather(row.weatherCode(), row.lowC(), row.highC())))
+                        weather(row.weatherCode(), row.lowC(), row.highC()),
+                        row.scene() == null || row.scene().isBlank() ? null : row.scene()))
                 .toList();
-        String mood = jdbc.sql("SELECT mood FROM day_journal WHERE user_id = :u AND local_date = :d")
-                .param("u", userId).param("d", day).query(String.class).optional()
-                .map(MOODS::get).orElse(null);
-        return new DayContext(day, mood, visits);
+        String dayMood = mood != null ? mood
+                : jdbc.sql("SELECT mood FROM day_journal WHERE user_id = :u AND local_date = :d")
+                        .param("u", userId).param("d", day).query(String.class).optional()
+                        .map(MOODS::get).orElse(null);
+        return new DayContext(day, dayMood, keywords, visits);
     }
 
     /** The AI search tags of the given visits (already scoped to the user by the caller), at most five each. */

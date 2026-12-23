@@ -395,12 +395,14 @@ class AiFlowTest extends ApiTestSupport {
                 """).param("now", LocalDateTime.of(2026, 8, 6, 0, 0)).update();
         journal(USER_A, "2026-08-05", "기존 제목");
         index(morning, null, "모래사장");
+        jdbc.sql("UPDATE visit_search_doc SET description = '해 질 녘 파도가 부서지는 해변' WHERE visit_id = :v")
+                .param("v", morning).update();
         JOURNAL_OUTPUT.set(MAPPER.writeValueAsString(Map.of("title", "가".repeat(55), "body", "나".repeat(1300))));
 
         JsonNode draft = json(postJson(USER_A, "/api/v1/journals/2026-08-05/draft", Map.of())
                 .andExpect(status().isOk()));
-        assertThat(draft.get("title").asText()).hasSize(40);
-        assertThat(draft.get("body").asText()).hasSize(1000);
+        assertThat(draft.get("title").asText()).hasSize(20);
+        assertThat(draft.get("body").asText()).hasSize(150);
         assertThat(draft.size()).isEqualTo(2);
 
         Recorded call = REQUESTS.get(REQUESTS.size() - 1);
@@ -409,7 +411,7 @@ class AiFlowTest extends ApiTestSupport {
         String prompt = call.json().at("/input/0/text").asText();
         assertThat(call.body()).doesNotContain("김비밀친구").doesNotContain("draft-");
         assertThat(prompt).contains("\"withCompanion\":true", "합성 해변", "09:00", "19:30", "모래사장", "파도 소리가 컸다",
-                "맑음", "평온함", "\"rating\":5");
+                "맑음", "평온함", "\"rating\":5", "해 질 녘 파도가 부서지는 해변");
         assertThat(prompt.indexOf("09:00")).isLessThan(prompt.indexOf("19:30"));
         assertThat(prompt).doesNotContain("12:00");
         assertThat(jdbc.sql("SELECT title FROM day_journal WHERE user_id = 1 AND local_date = '2026-08-05'")
@@ -426,6 +428,23 @@ class AiFlowTest extends ApiTestSupport {
         FAIL_STATUS.set(0);
         JOURNAL_OUTPUT.set("{\"title\": \"\", \"body\": \"\"}");
         postJson(USER_A, "/api/v1/journals/2026-08-05/draft", Map.of()).andExpect(status().isBadGateway());
+    }
+
+    @Test
+    void journalDraftWithoutVisitsUsesTheFormMoodAndKeywords() throws Exception {
+        JOURNAL_OUTPUT.set(MAPPER.writeValueAsString(Map.of("title", "집콕", "body", "감기로 하루 종일 쉬었다.")));
+        JsonNode draft = json(postJson(USER_A, "/api/v1/journals/2026-03-02/draft",
+                Map.of("mood", "TIRED", "keywords", "감기, 집콕")).andExpect(status().isOk()));
+        assertThat(draft.get("body").asText()).isEqualTo("감기로 하루 종일 쉬었다.");
+        String prompt = REQUESTS.get(REQUESTS.size() - 1).json().at("/input/0/text").asText();
+        assertThat(prompt).contains("감기, 집콕", "피곤함", "\"visits\":[]");
+
+        postJson(USER_A, "/api/v1/journals/2026-03-02/draft", Map.of("mood", "TIRED"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("NO_VISITS"));
+        postJson(USER_A, "/api/v1/journals/2026-03-02/draft", Map.of("mood", "HUNGRY", "keywords", "감기"))
+                .andExpect(status().isBadRequest());
+        postJson(USER_A, "/api/v1/journals/2026-03-02/draft", Map.of("keywords", "가".repeat(51)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

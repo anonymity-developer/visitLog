@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, ChevronRight, Sparkles } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import { draftJournal } from '../api/ai'
@@ -48,6 +48,9 @@ const drafting = ref(false)
 const confirmingDraft = ref(false)
 /** True once an AI draft fills the form, until the user saves or reloads. */
 const draftApplied = ref(false)
+/** A few words for the AI draft; on a day without visits they are all it has. */
+const draftKeywords = ref('')
+const canDraft = computed(() => visits.value.length > 0 || draftKeywords.value.trim() !== '')
 
 const dirty = computed(() =>
   form.title.trim() !== (journal.value?.title ?? '') ||
@@ -62,6 +65,7 @@ const missing = computed(() => [
 const hasContent = computed(() => missing.value.length === 0)
 function fill(record: Journal | null) {
   draftApplied.value = false
+  draftKeywords.value = ''
   confirmingDraft.value = false
   journal.value = record
   form.title = record?.title ?? ''
@@ -134,7 +138,7 @@ function goTo(date: string | null) {
 
 /** Asks before replacing text the user already wrote; never uses window.confirm. */
 function askDraft() {
-  if (drafting.value || busy.value) return
+  if (drafting.value || busy.value || !canDraft.value) return
   if (form.title.trim() || form.body.trim()) confirmingDraft.value = true
   else void writeDraft()
 }
@@ -145,14 +149,14 @@ async function writeDraft() {
   const signal = controller.signal
   drafting.value = true
   try {
-    const draft = await draftJournal(props.localDate, signal)
+    const draft = await draftJournal(props.localDate, { mood: form.mood, keywords: draftKeywords.value }, signal)
     if (signal.aborted) return
     form.title = draft.title ?? ''
     form.body = draft.body ?? ''
     draftApplied.value = true
   } catch (error) {
     if (signal.aborted) return
-    if (isApiError(error, 'NO_VISITS')) toast.show('이 날 확정한 방문이 없어서 초안을 만들 수 없어요', 'error', 3000)
+    if (isApiError(error, 'NO_VISITS')) toast.show('기록이 없는 날은 키워드를 적어 주세요', 'error', 3000)
     else if (isApiError(error, 'AI_RATE_LIMITED')) toast.show('잠시 후 다시 시도해 주세요', 'error')
     else {
       if (isApiError(error, 'AI_DISABLED')) ai.value = { ...ai.value, journalDraft: false }
@@ -305,19 +309,24 @@ onBeforeUnmount(() => controller?.abort())
             </label>
           </div>
         </fieldset>
-        <div v-if="ai.journalDraft" class="ai-draft">
-          <div v-if="confirmingDraft" class="ai-draft-confirm" role="group" aria-label="초안으로 바꾸기 확인">
-            <span>지금 쓴 내용을 초안으로 바꿀까요?</span>
-            <span class="ai-draft-confirm-actions">
-              <button type="button" class="button button-small button-primary" @click="writeDraft">바꾸기</button>
-              <button type="button" class="button button-small" @click="confirmingDraft = false">취소</button>
-            </span>
+        <div v-if="ai.journalDraft" class="ai-draft" role="group" aria-labelledby="ai-draft-title">
+          <p id="ai-draft-title" class="ai-draft-title"><Sparkles :size="15" aria-hidden="true" /> AI로 짧게 쓰기</p>
+          <div v-if="confirmingDraft" class="ai-draft-row">
+            <span class="ai-draft-ask">지금 쓴 내용을 바꿀까요?</span>
+            <button type="button" class="button button-small" @click="confirmingDraft = false">취소</button>
+            <button type="button" class="button button-small button-primary" @click="writeDraft">바꾸기</button>
           </div>
-          <button v-else type="button" class="button button-small button-tonal" :disabled="drafting" :aria-busy="drafting" @click="askDraft">
-            <span aria-hidden="true">✨</span> {{ drafting ? '초안을 쓰는 중…' : '방문 기록으로 초안 쓰기' }}
-          </button>
+          <!-- Inside the journal form, so Enter here asks for a draft instead of saving. -->
+          <div v-else class="ai-draft-row">
+            <input v-model="draftKeywords" class="ai-draft-input" maxlength="50" aria-label="초안 키워드" @keydown.enter.prevent="askDraft"
+              :placeholder="visits.length ? '더할 키워드 (선택)' : '키워드 (예: 감기, 집콕)'" />
+            <button type="button" class="button button-small button-primary" :disabled="drafting || !canDraft" :aria-busy="drafting" @click="askDraft">
+              {{ drafting ? '쓰는 중…' : '만들기' }}
+            </button>
+          </div>
           <p v-if="draftApplied" class="ai-draft-hint" role="status">AI가 쓴 초안이에요. 저장 전에 고쳐 주세요.</p>
-          <p v-else class="ai-draft-hint">장소명·메모·시각을 AI(Gemini)에 보내요. 동행인 이름은 보내지 않아요.</p>
+          <p v-else-if="visits.length" class="ai-draft-hint">그날 장소·메모·사진 설명과 키워드를 AI(Gemini)에 보내요. 동행인 이름은 보내지 않아요.</p>
+          <p v-else class="ai-draft-hint">기록이 없는 날이라 감정과 키워드만 AI(Gemini)에 보내요.</p>
         </div>
         <label class="field">
           <span>제목 <em class="optional">필수</em></span>
@@ -396,8 +405,11 @@ onBeforeUnmount(() => controller?.abort())
 .mood-choice input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
 .moods .mood-choice > span { width: 100%; flex-direction: column; justify-content: center; gap: 2px; padding: .55rem .25rem; border-radius: 16px; font-size: 13px; }
 .moods .mood-choice > span > span { font-size: 24px; line-height: 1.1; }
-.ai-draft { display: grid; gap: 6px; justify-items: start; margin-bottom: 1rem; }
-.ai-draft-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; width: 100%; padding: 12px 14px; border-radius: 14px; background: var(--primary-soft); color: var(--text); font-size: 14px; font-weight: 600; }
-.ai-draft-confirm-actions { display: inline-flex; gap: 6px; }
-.ai-draft-hint { margin: 0; color: var(--text-3); font-size: 13px; }
+.ai-draft { display: grid; gap: 8px; margin: 20px 0 0; padding: 12px 14px 12px; border-radius: 14px; background: var(--primary-soft); }
+.ai-draft-title { display: flex; align-items: center; gap: 5px; margin: 0; color: var(--primary); font-size: 14px; font-weight: 700; }
+.ai-draft-row { display: flex; align-items: center; gap: 6px; margin: 0; }
+.ai-draft-input { flex: 1; min-width: 0; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--card); font: inherit; font-size: 14px; }
+.ai-draft-row .button { flex: none; min-height: 38px; }
+.ai-draft-ask { flex: 1; color: var(--text); font-size: 14px; font-weight: 600; }
+.ai-draft-hint { margin: 0; color: var(--text-3); font-size: 12px; line-height: 1.45; }
 </style>
