@@ -12,10 +12,12 @@
 | --- | --- |
 | 지금 어디까지 됐고 무엇을 할지 | `docs/status.md` |
 | 요구사항·화면·MVP 완료 조건 | `docs/product.md` |
-| 비동기 분석, 정합성, 장소 매칭 | `docs/architecture.md` |
+| 화면별 기능과 동작 | `docs/features.md` |
+| 구성, 기술 스택, 정합성, 인증, 데이터 모델 | `docs/architecture.md` |
+| AI 색인·검색·일기 초안, 프롬프트 | `docs/ai.md` |
+| 배포, CI/CD, 환경 변수, 외부 API | `docs/infra.md` |
 | 엔티티, API 계약, 오류 코드 | `docs/data-api.md` |
-| 일정, 지표, 필수 검증 시나리오 | `docs/implementation.md` |
-| 평가표와 증거 | `docs/evaluation.md` |
+| 평가표, 검증 시나리오와 지표, 검증 기록 | `docs/evaluation.md` |
 | 브랜치·커밋·PR | `docs/contributing.md` |
 
 ## 명령어

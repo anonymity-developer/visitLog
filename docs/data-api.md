@@ -2,17 +2,21 @@
 
 ## 주요 엔티티
 
+전체 관계도는 [아키텍처의 데이터 모델](architecture.md#데이터-모델)에 있다. 스키마는 `backend/src/main/resources/db/migration`의 V1~V22다.
+
 | 엔티티 | 필드와 제약 |
 | --- | --- |
-| UploadBatch | id, userId, mode, status, createdAt. userId와 업로드용 멱등 키 조합에 유니크 제약 |
-| Photo | id, batchId, 원본·썸네일 키, MIME, EXIF localDateTime·offset, nullable 위도·경도 |
-| AnalysisJob | id, batchId, revision, status, attempts, availableAt, leaseUntil, leaseToken. 배치와 revision 조합에 유니크 제약 |
-| VisitDraft | id, batchId, version, proposedLocalDate, proposedLocalTime, status, 편집 값 |
-| DraftPhoto | draftId, photoId. 미확정 사진은 한 초안에만 배정 |
-| PlaceCandidate | draftId, providerPlaceId, 표시 이름, 거리, 근거, 후보 순위. 저장 가능한 필드는 제공처 검증 후 결정 |
-| Visit | id, userId, sourceDraftId, version, placeId, customPlaceName, nullable localDate, localTime, companion, note, rating. sourceDraftId에 유니크 제약 |
-| VisitPhoto | visitId, photoId, displayOrder. 같은 원본 사진을 두 번 확정하지 않도록 photoId에 유니크 제약 |
-| Place | 내부 id, provider와 providerPlaceId, 위치. 직접 입력 장소는 사용자가 캡처한 이름과 선택한 핀을 기반으로 저장 |
+| upload_batch | 사용자, 상태, 멱등 키. `(user_id, 멱등 키)` 유일 |
+| photo | 배치, 원본·썸네일 키, MIME, EXIF 현지 시각·오프셋, 위도·경도(선택), 방향 |
+| analysis_job | 배치, revision, 상태, 시도 횟수, 임대 만료·토큰. `(batch_id, revision)` 유일 |
+| visit_draft / draft_photo | 초안 편집 값과 version, 묶음 근거. 확정 전 사진은 한 초안에만 |
+| visit / visit_photo | 확정 기록: 장소, 현지 날짜·시각, 동행, 메모, 별점, version. `source_draft_id`·`photo_id` 유일 |
+| place | 사용자 장소: 이름, 좌표, 주소, 제공처·제공처 ID, 카카오 분류 |
+| day_journal | `(user_id, local_date)` 유일. 감정, 제목, 내용, version |
+| saved_list / saved_list_place | 찜 폴더(이름·색)와 장소 |
+| visit_tagging / visit_search_tag / visit_search_doc | AI 색인 큐, 숨은 태그, 장면 설명·벡터·모델명 |
+| search_interpretation, daily_weather | 검색어 해석 캐시, 날씨 캐시(사용자와 무관) |
+| app_user / user_session | 카카오 회원, 세션 토큰 해시 |
 
 ## 날짜와 장소 조회
 
@@ -22,24 +26,33 @@
 - 같은 장소 핀의 그룹 키는 내부 placeId입니다. 별도 근거 없이 좌표 근접만으로 같은 장소로 합치지 않습니다.
 - 기본 목록은 `(user_id, local_date, local_time, id)`, 장소별 기록은 `(user_id, place_id, local_date, id)` 인덱스로 시작합니다. 이름·메모·동행인 키워드는 사용자 범위를 제한해 조회하고, 데이터와 실행 계획을 보며 검색 인덱스를 결정합니다.
 
-## HTTP API 초안
+## 엔드포인트 한눈에
 
-| 메서드와 경로 | 요청·응답 |
-| --- | --- |
-| `POST /api/v1/uploads` | multipart `photos`, `Idempotency-Key`. `202`와 batchId, 파일별 수락·오류 목록 |
-| `GET /api/v1/uploads` | 정리할 업로드 목록. 분석 중이거나 확정하지 않은 사진이 남은 배치만 |
-| `DELETE /api/v1/uploads/{batchId}` | 확정하지 않은 초안과 사진 버리기. 확정한 기록은 유지 |
-| `GET /api/v1/uploads/{batchId}` | 작업 상태, 파일별 경고, 분석 진행량, 검토 가능한 초안 수 |
-| `GET /api/v1/uploads/{batchId}/drafts` | 초안, 연결 사진, 장소 후보와 근거 |
-| `PATCH /api/v1/uploads/{batchId}/drafts` | 묶음 병합·분리·사진 이동. 변경 대상별 version으로 동시 편집 검증 |
-| `PATCH /api/v1/drafts/{draftId}` | 날짜·장소·메모 등 편집, version으로 동시 편집 검증 |
-| `POST /api/v1/drafts/{draftId}/confirm` | 검토한 version으로 확정. 최초 성공은 `201`, 재요청은 기존 Visit와 `200` |
-| `GET /api/v1/visits` | `from`, `to`, `placeId`, `q`, `cursor`로 조회. 날짜 미상은 기간을 지정하지 않았을 때만 포함 |
-| `GET /api/v1/visits/map` | `from`, `to`, 선택 영역 `bounds`에 맞는 장소별 핀과 방문 수 |
-| `GET /api/v1/visits/{visitId}` | 방문 상세 |
-| `PATCH /api/v1/visits/{visitId}` | version과 함께 날짜·장소·동행인·메모 수정. 날짜는 필수이며 비우면 `400`이다(확정과 같은 규칙). 별점은 후속 |
-| `DELETE /api/v1/visits/{visitId}?version=` | `204`. 방문, 원본 초안, 사진을 함께 삭제 |
-| `GET /api/v1/photos/{photoId}/thumbnail` | 사용자 소유권 확인 뒤 썸네일 반환 |
+모두 `/api/v1` 아래에 있다. 세부 계약은 아래 절에 있다.
+
+| 영역 | 메서드와 경로 | 용도 |
+| --- | --- | --- |
+| 인증 | `GET /auth/kakao/login`, `GET /auth/kakao/callback` | 카카오 로그인 시작·콜백 |
+| 인증 | `GET /auth/me`, `GET /auth/config`, `PUT /auth/profile`, `POST /auth/logout` | 내 정보, 로그인 선택지, 첫 로그인 정보, 로그아웃 |
+| 올리기 | `POST /uploads`, `GET /uploads`, `GET·DELETE /uploads/{batchId}` | 사진 접수(멱등 키), 정리할 업로드 목록, 상태, 버리기 |
+| 올리기 | `GET·POST /uploads/{batchId}/photos`, `DELETE /uploads/{batchId}/photos/{photoId}` | 배치 사진 보기·추가·빼기 |
+| 올리기 | `POST /uploads/{batchId}/analysis` | 재분석 |
+| 초안 | `GET·POST /uploads/{batchId}/drafts`, `POST /uploads/{batchId}/drafts/move` | 초안 목록, 새 초안으로 나누기, 사진 옮기기 |
+| 초안 | `PATCH·DELETE /drafts/{draftId}`, `POST /drafts/{draftId}/confirm` | 편집(version), 삭제, 확정(201, 재요청 200) |
+| 초안 | `GET /drafts/{draftId}/weather`, `GET /drafts/{draftId}/image-hints` | 초안 날씨, 사진 단서 |
+| 기록 | `GET /visits`, `GET /visits/page`, `GET /visits/recent`, `GET /visits/map` | 목록, 커서 페이지·검색, 홈 최근 기록, 지도 핀 |
+| 기록 | `GET·PATCH·DELETE /visits/{visitId}` | 상세, 수정(version, 날짜 필수), 삭제 |
+| 기록 | `GET /visits/weather`, `GET /visits/weather/capabilities` | 기록별 날씨 |
+| 홈 | `GET /me/summary` | 다녀온 장소·사진·일기 수 |
+| Days | `GET /days/page` | 날짜별 기록·일기 피드 |
+| 일기 | `GET /journals`, `GET /journals/page`, `GET·PUT·DELETE /journals/{date}` | 목록, 페이지·검색, 하루 일기 |
+| 일기 | `POST /journals/{date}/draft` | AI 일기 초안 |
+| 장소 | `GET·POST /places`, `PATCH·DELETE /places/{id}`, `GET /places/{placeId}` | 내 장소 목록·직접 등록·수정·목록에서 빼기·상세 |
+| 장소 | `GET /places/search`, `POST /places/import` | 카카오 검색, 검색 결과를 내 장소로 |
+| 장소 | `GET /places/{id}/external-rating`, `GET /places/external-ratings/capabilities` | Google 외부 평점 |
+| 찜 | `GET·POST /lists`, `PATCH·DELETE /lists/{listId}`, `GET /lists/places`, `PUT /places/{placeId}/lists` | 찜 폴더와 폴더별 장소 |
+| AI | `GET /ai/capabilities`, `GET /search/interpret` | AI 기능 여부, 검색어 연관어 안내 |
+| 기타 | `GET /analysis/capabilities`, `GET /photos/{photoId}/thumbnail` | 사진 단서 사용 여부, 썸네일(소유권 확인) |
 
 ## 오류와 제한
 
@@ -47,7 +60,7 @@
 
 ## 1단계 확정 계약 (수동 방문 사이클)
 
-1단계는 자동 분석 없이 업로드 → 초안 편집 → 확정 → 타임라인·지도까지를 수동으로 연결한다. 위 초안과 다른 부분은 이 절이 우선한다. 스키마는 `V1__visit_cycle.sql`, 데모 사용자는 `V2__demo_users.sql`이다.
+처음 만든 수동 기록 사이클(업로드 → 초안 편집 → 확정 → 조회)의 계약이다. 이후 절은 이 위에 기능을 더한다. 스키마는 `V1__visit_cycle.sql`, 데모 사용자는 `V2__demo_users.sql`이다.
 
 ### 공통
 
@@ -226,7 +239,7 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 
 ### AI 검색·일기 초안
 
-설계 이유와 규모가 바뀔 때 검토할 것은 [아키텍처의 AI 절](architecture.md#ai-검색과-일기-초안)에 있다.
+설계 이유, 프롬프트, 측정, 규모가 바뀔 때 검토할 것은 [AI 활용](ai.md)에 있다.
 
 외부 호출은 SSAFY GMS 프록시의 Gemini Interactions API(`visitlog.ai.endpoint`, 기본 `https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/interactions`, 모델 `gemini-3.8-flash`, `store:false`)와 임베딩 API(`visitlog.ai.embedding.endpoint`, 기본 `.../v1beta/models/gemini-embedding-2:embedContent`, 768차원)를 쓴다. GMS는 `gemini-embedding-001`을 지원하지 않는다. 키는 환경 변수 `GMS_KEY`를 `VISITLOG_AI_API_KEY`로 넘기고, `VISITLOG_AI_ENABLED=true`일 때만 호출한다. 벡터 검색만 끄려면 `VISITLOG_AI_EMBEDDING_ENABLED=false`. 외부 호출은 DB 트랜잭션 밖에서 실행하고, 로그에는 상태 코드만 남긴다.
 

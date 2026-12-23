@@ -23,6 +23,6 @@ Codex와 같은 작업 방식을 Claude Code에서 쓰기 위한 설정이다. �
 - 역할 정의는 `.codex/agents/*.toml`과 `.claude/agents/*.md`에 있다. 역할을 바꾸면 양쪽을 함께 고친다.
 - 검사: `python3 .codex/check_harness.py && python3 .claude/check_claude.py`
 
-## 1단계 시작 요청 예시
+## 요청 예시
 
-> `docs/status.md`를 읽고 VisitLog 1단계를 구현해. 먼저 마이그레이션과 API 계약을 확정하고, `backend`와 `frontend`에 병렬로 맡겨. 통합 뒤 `visitlog-verify`로 이틀치 샘플 흐름, 잘못된 파일, 중복 확정, 타 사용자 접근을 확인하고 결과와 다음 단계를 `docs/status.md`에 갱신해.
+> `docs/status.md`와 `docs/features.md`를 읽고 홈에 이날의 추억(작년 같은 날 기록)을 추가해. 먼저 API 계약을 `docs/data-api.md`에 정하고 `backend`와 `frontend`에 나눠 맡겨. 통합 뒤 `visitlog-verify`로 기록 없는 해, 다른 사용자 기록 제외, 390px 화면을 확인하고 `docs/status.md`를 갱신해.

@@ -4,8 +4,8 @@
 
 | 파일 | 내용 |
 | --- | --- |
-| `visitlog-architecture.png` / `.svg` | 기술 스택 구성: GitHub → CI → CD → GHCR → EC2(Nginx·Spring Boot·MySQL), 외부 API |
-| `visitlog-search-flow.png` / `.svg` | AI 검색 흐름: 저장할 때 색인(Gemini 태그·임베딩), 검색할 때 하이브리드 순위 |
+| `visitlog-architecture.png` / `.svg` | 기술 스택 구성: GitHub → CI → (main 성공 시) CD → GHCR → EC2(Nginx·Spring Boot API+워커·MySQL·사진 볼륨), 브라우저의 카카오맵 SDK, 외부 API(Gemini·Kakao·Open-Meteo·OpenAI·Google Places) |
+| `visitlog-search-flow.png` / `.svg` | AI 검색 흐름: 기록을 확정할 때 색인(Gemini 태그·임베딩), 기록·일기를 검색할 때 하이브리드 순위 |
 
 ## 다시 그리기
 

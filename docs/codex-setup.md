@@ -34,9 +34,9 @@ GitHub와 Browser 활성화는 계정과 환경에 따라 결정한다. 로컬 �
 
 Codex 공식 참고 문서 [프로젝트 지침](https://developers.openai.com/codex/guides/agents-md) · [서브에이전트](https://developers.openai.com/codex/subagents) · [플러그인](https://developers.openai.com/codex/plugins)
 
-## 첫 기능 구현 요청 예시
+## 요청 예시
 
-> VisitLog의 사진 일괄 업로드 단계부터 구현해. AGENTS.md와 codex.md를 적용하고, 메인 에이전트가 문서의 업로드 API와 오류 계약을 확인해. backend에게 파일 검증·비공개 로컬 저장·업로드 상태를, frontend에게 파일 선택·배치 접수·파일별 결과 표시를 맡겨. 사진 분석 파이프라인과 방문 확정은 후속 작업이 연결할 수 있도록 경계를 정해. 마지막에 실제 파일 접수, 일부 파일 실패, 소유권 검증과 화면 동작을 확인하고 결과를 남겨.
+> AGENTS.md와 codex.md를 적용해 Days에 월간 돌아보기를 추가해. 메인 에이전트가 집계 API 계약을 먼저 정하고, backend에게 집계 쿼리와 테스트를, frontend에게 화면을 맡겨. 마지막에 빈 달, 다른 사용자 기록 제외, 390px 화면을 확인하고 결과를 docs/status.md에 남겨.
 
 하네스를 바꾼 경우 Python 3.11 이상으로 아래 검증을 실행한다. 이 검증은 저장소 설정과 링크를 검사한다. 실제 에이전트 실행 여부는 새 Codex 세션의 서브에이전트 활동에서 확인한다.
 

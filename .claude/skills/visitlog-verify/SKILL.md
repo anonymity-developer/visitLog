@@ -3,7 +3,7 @@ name: visitlog-verify
 description: VisitLog 변경을 인계 전에 검증한다. 업로드·분석 실패, 방문 확정, 날짜 필터가 걸린 지도·타임라인 회귀를 확인할 때 사용한다.
 ---
 
-1. `CLAUDE.md`의 명령 표와 `docs/implementation.md`의 필수 검증을 읽고 변경 범위에 맞는 시나리오를 고른다.
+1. `CLAUDE.md`의 명령 표와 `docs/evaluation.md`의 대표 검증 시나리오를 읽고 변경 범위에 맞는 시나리오를 고른다.
 2. 기본 빌드를 실행한다. 백엔드는 `cd backend && ./mvnw verify`, 프런트는 `cd frontend && npm ci && npm run build`다.
 3. `qa`와 `reviewer` 서브에이전트를 병렬로 호출한다. QA에는 시나리오와 입력 샘플을, 리뷰에는 diff 범위와 계약 문서를 넘긴다. 둘은 파일을 편집하지 않는다.
 4. 변경 종류별 확인:
