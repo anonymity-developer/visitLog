@@ -34,6 +34,7 @@
 
 | 검증 | 결과 |
 | --- | --- |
+| `./mvnw verify` | 통과. H2 150개, MySQL IT 137개 |
 | `VisitPhotoEditTest`(H2) 5개, `MySqlVisitPhotoEditIT` 5개 | 통과. 추가·삭제·대표 순서, 재분석·업로드 목록 제외, 잘못된 순서·남의 사진, 409·404 |
 | 프런트 `npm run build` | 통과 |
 | Compose 재빌드 후 390px(데모 B, 합성 사진) | 통과. 대표로 바꾸기, 새 사진 넣기, 10MB 초과 표시, 빼기, 저장 후 상세에 새 순서·새 사진 썸네일 |
