@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, ImagePlus, Loader2, MapPin, Sparkles } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ImagePlus, Loader2, MapPin, Search, Sparkles } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { apiRequest } from '../api/client'
@@ -126,6 +126,10 @@ onBeforeUnmount(() => {
   <!-- The tab bar names the screen, so the title is for screen readers only. -->
   <h1 class="sr-only">기록장</h1>
 
+  <RouterLink to="/search" class="search-entry home-search press">
+    <Search :size="18" aria-hidden="true" /> 장소, 음식, 메모, 일기로 찾기
+  </RouterLink>
+
   <!-- Monthly summary -->
   <section aria-labelledby="summary-title">
   <header class="section-head is-first">
@@ -239,6 +243,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.home-search { margin: 4px 0 16px; }
 /* Sits right under the page title, like the first block of the other tabs. */
 .section-head.is-first { margin-top: 12px; }
 .summary { padding: 24px 20px 20px; }

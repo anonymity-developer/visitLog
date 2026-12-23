@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useWindowScroll } from '@vueuse/core'
-import { CalendarDays, ChevronLeft, House, MapPinned, Plus, UserRound } from 'lucide-vue-next'
+import { CalendarDays, ChevronLeft, House, MapPinned, Plus, Search, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AppToast from './components/ui/AppToast.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import { useCurrentUser } from './composables/useCurrentUser'
+import { useDaysCalendar } from './composables/useDaysCalendar'
 
 const { userId, users, setUser } = useCurrentUser()
 const route = useRoute()
@@ -15,6 +16,9 @@ const { y } = useWindowScroll()
 const TAB_ROUTES = ['home', 'places', 'days', 'journals', 'upload']
 const isTab = computed(() => TAB_ROUTES.includes(String(route.name)))
 const isMap = computed(() => route.name === 'places' && route.query.view === 'map')
+/** Search sits in the app bar of the Places and Days tabs; Home has its own search field. */
+const showSearch = computed(() => route.name === 'places' || route.name === 'days')
+const daysCalendar = useDaysCalendar()
 const userLabel = computed(() => users.find((user) => user.id === userId.value)?.label ?? '')
 
 function onUserChange(event: Event) {
@@ -41,6 +45,13 @@ function goBack() {
         <p class="appbar-title">{{ route.meta.title }}</p>
       </template>
       <div class="appbar-actions">
+        <button v-if="route.name === 'days'" type="button" class="appbar-icon press" aria-label="날짜로 가기" title="날짜로 가기"
+          aria-haspopup="dialog" @click="daysCalendar = true">
+          <CalendarDays :size="21" aria-hidden="true" />
+        </button>
+        <RouterLink v-if="showSearch" to="/search" class="appbar-icon press" aria-label="검색" title="검색">
+          <Search :size="21" aria-hidden="true" />
+        </RouterLink>
         <label class="user-pill">
           <span class="avatar"><UserRound :size="15" aria-hidden="true" /></span>
           <span>{{ userLabel }}</span>

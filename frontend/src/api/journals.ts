@@ -31,7 +31,7 @@ export function listJournals(query: { from?: string; to?: string }, signal?: Abo
 }
 
 export function listJournalPage(
-  query: { order: 'newest' | 'oldest'; cursor: string | null; limit: number; from?: string; to?: string; q?: string },
+  query: { order: 'newest' | 'oldest'; cursor: string | null; limit: number; from?: string; to?: string; q?: string; ai?: boolean },
   signal?: AbortSignal,
 ) {
   return apiRequest<{ items: Journal[]; nextCursor: string | null }>('GET', '/journals/page', { query, signal })

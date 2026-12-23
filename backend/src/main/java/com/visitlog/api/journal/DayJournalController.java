@@ -44,8 +44,9 @@ class DayJournalController {
                                  @RequestParam(name = "cursor", required = false) String cursor,
                                  @RequestParam(name = "from", required = false) String from,
                                  @RequestParam(name = "to", required = false) String to,
-                                 @RequestParam(name = "q", required = false) String q) {
-        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to, q);
+                                 @RequestParam(name = "q", required = false) String q,
+                                 @RequestParam(name = "ai", defaultValue = "false") boolean ai) {
+        return journals.page(user.id(), PageQuery.parse(order, limit), cursor, from, to, q, ai);
     }
 
     @PostMapping("/{date}/draft")

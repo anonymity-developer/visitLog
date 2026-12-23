@@ -226,6 +226,29 @@ class AiFlowTest extends ApiTestSupport {
     }
 
     @Test
+    void journalSearchWithAiAlsoMatchesRelatedTerms() throws Exception {
+        journal(USER_A, "2026-11-01", "삼겹살 먹은 날");
+        journal(USER_A, "2026-11-02", "육류 코너 장보기");
+        journal(USER_A, "2026-11-03", "조용한 산책");
+        journal(USER_B, "2026-11-01", "남의 삼겹살");
+        QUERY_OUTPUT.set("{\"terms\": [\"육류\", \"삼겹살\"]}");
+
+        // Plain text search (the default) does not ask the model.
+        assertThat(journalDates("육류", false)).containsExactly("2026-11-02");
+        assertThat(REQUESTS).isEmpty();
+        // With AI the stored related terms widen it; other users' journals stay out.
+        assertThat(journalDates("육류", true)).containsExactly("2026-11-02", "2026-11-01");
+        assertThat(REQUESTS).hasSize(1);
+    }
+
+    private List<String> journalDates(String q, boolean ai) throws Exception {
+        JsonNode body = json(getAs(USER_A, "/api/v1/journals/page?q=" + q + "&ai=" + ai).andExpect(status().isOk()));
+        List<String> dates = new ArrayList<>();
+        body.get("items").forEach(item -> dates.add(item.get("localDate").asText()));
+        return dates;
+    }
+
+    @Test
     void genericRelatedTermsAreIgnoredAndTermsOfAnOlderPromptAreAskedAgain() throws Exception {
         long plain = createPlace(USER_A, "알파", null, null).get("id").asLong();
         long pork = confirmedVisit(USER_A, "pork", 1, "2026-10-05", null, plain).get("id").asLong();

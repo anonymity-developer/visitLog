@@ -27,9 +27,11 @@ public class DayJournalService {
             "SAD", "TIRED");
 
     private final JdbcClient jdbc;
+    private final QueryInterpreter interpreter;
 
-    DayJournalService(JdbcClient jdbc) {
+    DayJournalService(JdbcClient jdbc, QueryInterpreter interpreter) {
         this.jdbc = jdbc;
+        this.interpreter = interpreter;
     }
 
     public record Journal(String localDate, int version, String title, String body, String mood) {
@@ -71,10 +73,16 @@ public class DayJournalService {
         return jdbc.sql(sql.append(" ORDER BY local_date").toString()).params(params).query(Journal::map).list();
     }
 
-    PageQuery.Page<Journal> page(long userId, PageQuery page, String cursor, String from, String to, String q) {
+    /**
+     * With {@code ai}, a search also matches the AI's related terms for the text (the same interpretation the
+     * visit search uses, stored once per text), e.g. 고기 → 삼겹살. Results stay in date order.
+     */
+    PageQuery.Page<Journal> page(long userId, PageQuery page, String cursor, String from, String to, String q,
+                                 boolean ai) {
         DateRange range = range(from, to);
         String query = QueryInterpreter.normalize(q);
-        String scope = "journals|" + userId + "|" + range.from() + "|" + range.to() + "|" + PageQuery.queryScope(query);
+        String scope = "journals|" + userId + "|" + range.from() + "|" + range.to() + "|" + PageQuery.queryScope(query)
+                + (ai ? "|ai" : "");
         String key = page.key(cursor, scope);
         StringBuilder sql = new StringBuilder(SELECT);
         Map<String, Object> params = new HashMap<>();
@@ -82,7 +90,8 @@ public class DayJournalService {
         params.put("limit", page.limit() + 1);
         appendRange(sql, params, range);
         if (query != null) {
-            appendSearch(sql, params, query);
+            List<String> terms = ai ? interpreter.interpret(query).terms() : List.of();
+            appendSearch(sql, params, query, terms);
         }
         if (key != null) {
             if (!key.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
@@ -98,10 +107,19 @@ public class DayJournalService {
         return new PageQuery.Page<>(items, hasMore ? page.cursor(scope, items.getLast().localDate()) : null);
     }
 
-    /** Title or body containing the text (case-insensitive, LIKE wildcards escaped). */
-    private static void appendSearch(StringBuilder sql, Map<String, Object> params, String query) {
-        params.put("q", PageQuery.likePattern(query));
-        sql.append(" AND (LOWER(title) LIKE :q ESCAPE '!' OR LOWER(body) LIKE :q ESCAPE '!')");
+    /** Title or body containing the text or one of the related terms (case-insensitive, LIKE wildcards escaped). */
+    private static void appendSearch(StringBuilder sql, Map<String, Object> params, String query, List<String> terms) {
+        List<String> words = new java.util.ArrayList<>();
+        words.add(query);
+        terms.stream().filter(term -> term != null && !term.isBlank()).limit(10).forEach(words::add);
+        sql.append(" AND (");
+        for (int i = 0; i < words.size(); i++) {
+            String name = "q" + i;
+            params.put(name, PageQuery.likePattern(words.get(i)));
+            sql.append(i == 0 ? "" : " OR ").append("LOWER(title) LIKE :").append(name).append(" ESCAPE '!' OR LOWER(body) LIKE :")
+                    .append(name).append(" ESCAPE '!'");
+        }
+        sql.append(")");
     }
 
     private static void appendRange(StringBuilder sql, Map<String, Object> params, DateRange range) {

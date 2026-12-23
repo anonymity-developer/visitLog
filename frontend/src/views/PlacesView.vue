@@ -492,7 +492,7 @@ onBeforeUnmount(() => {
     <div class="places-map-top">
       <form class="map-search" role="search" aria-label="장소 찾기" @submit.prevent="search">
         <Search class="map-search-icon" :size="20" aria-hidden="true" />
-        <input v-model="searchQuery" type="text" maxlength="100" enterkeyhint="search" placeholder="장소 이름으로 찾기"
+        <input v-model="searchQuery" type="text" maxlength="100" enterkeyhint="search" placeholder="가고 싶은 장소 찾기"
           aria-label="검색어" @keydown.enter="onSearchKeydown" />
         <button v-if="searchQuery || results" type="button" class="map-search-clear" aria-label="검색 지우기" @click="clearSearch">
           <X :size="18" aria-hidden="true" />
