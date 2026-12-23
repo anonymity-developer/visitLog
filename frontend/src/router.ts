@@ -30,7 +30,7 @@ export const router = createRouter({
       meta: { title: '장소' },
     },
     // The Days feed replaces the timeline in the next step; until then /days shows it.
-    { path: '/days', name: 'days', component: () => import('./views/TimelineView.vue'), meta: { title: 'Days' } },
+    { path: '/days', name: 'days', component: () => import('./views/DaysView.vue'), meta: { title: 'Days' } },
     { path: '/timeline', redirect: '/days' },
     { path: '/journal', name: 'journals', component: () => import('./views/JournalListView.vue'), meta: { title: '일기' } },
     { path: '/journal/write', redirect: () => ({ name: 'day', params: { localDate: todayInKorea() } }) },

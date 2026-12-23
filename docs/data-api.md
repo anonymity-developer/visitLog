@@ -196,6 +196,12 @@ MapPin     { place: Place(providerUrl 포함), visitCount, visits: [{ id, localD
 - `GET /api/v1/analysis/capabilities`는 `{imageHints}`를 돌려준다. 켜져 있으면 신규 업로드 요청에서 `imageAnalysis=true`를 보낼 수 있다. 기본은 false다. 파일 배열과 이미지 분석 동의가 모두 같아야 기존 멱등 키에 대한 재전송이다. 기존 배치는 동의하지 않은 상태에서 시작한다.
 - 동의한 배치는 초안마다 대표 사진을 우선 고르고 배치 전체 최대 4장의 EXIF 없는 썸네일을 OpenAI에 보낸다. `GET /api/v1/drafts/{draftId}/image-hints`는 초기 분석이나 재분석에서 얻은 사진별 `{photoId,name,category}` 배열을 반환한다. 소유 초안에 현재 들어 있는 사진만 포함한다. 상호·종류는 카카오 장소 검색에 넣을 수 있으며, 기존 방문과 초안을 자동 변경하지 않는다.
 - 분류가 저장되기 전에 연결된 카카오 장소는 워커가 1분마다 최대 10곳씩 장소 이름과 좌표로 카카오 키워드 검색을 다시 하고, 같은 장소 ID의 결과에서 분류와(비어 있으면) 주소를 채운다. 찾지 못한 장소는 빈 그룹 코드로 표시해 다시 검색하지 않는다. 카카오 REST 키가 없으면 건너뛰고, 제공처 오류가 나면 다음 실행에서 이어 간다. 로그에 장소 정보를 남기지 않는다.
+### Days 피드
+
+- `GET /api/v1/days/page`는 확정 기록이나 일기가 있는 현지 날짜를 하루에 하나씩 돌려준다. 일기만 있는 날도 포함하고, 날짜가 없는 기록은 어느 날에도 넣지 않는다.
+- `order=newest|oldest`(기본 `newest`), `limit`(날짜 수, 기본 20, 1~50), `cursor`, 선택적인 `from`·`to`(양 끝 포함)를 받는다. 응답은 `{items, nextCursor}`이고 `items`는 `{localDate, visits: Visit[], journal: Journal|null}`이다. `visits`는 그날 기록을 시각순(시각 없는 기록은 끝)으로 담는다.
+- 커서는 사용자·기간마다 다르다. 다른 조건의 커서, 잘못된 커서, `from`이 `to`보다 늦은 요청은 `400`이다. 날씨는 기존 `GET /visits/weather`로 따로 조회한다.
+
 ### 찜 폴더
 
 - `GET /api/v1/lists`는 내 폴더를 만든 순서로 `[{id, name, color, placeCount}]` 반환한다. `POST /api/v1/lists`에 `{name(1~30자), color}`를 보내 `201`로 만들고, `PATCH /api/v1/lists/{listId}`로 이름과 색을 바꾸고, `DELETE /api/v1/lists/{listId}`(`204`)로 지운다. 색은 `red|orange|yellow|green|blue|purple|pink|gray`이고 폴더는 사용자당 50개까지다. 폴더를 지워도 장소와 기록은 남는다.

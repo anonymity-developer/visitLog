@@ -62,7 +62,7 @@ public class DayJournalService {
         return new DateRange(first, last);
     }
 
-    List<Journal> list(long userId, String from, String to) {
+    public List<Journal> list(long userId, String from, String to) {
         DateRange range = range(from, to);
         StringBuilder sql = new StringBuilder(SELECT);
         Map<String, Object> params = new HashMap<>();

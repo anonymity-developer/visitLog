@@ -11,6 +11,8 @@ defineProps<{
   linkTo?: '/map' | '/timeline'
   /** Chips float over the map. */
   floating?: boolean
+  /** Hide the period chip unless a custom period is already set (Days jumps by date instead). */
+  presetsOnly?: boolean
 }>()
 
 // Two roots (chips + sheet): pass classes such as list-filter to the chips.
@@ -95,7 +97,7 @@ function applyRange() {
         @click="apply(preset)"
       >{{ preset.label }}</button>
       <!-- Always last, so picking a day or range never reorders the chips. -->
-      <button type="button" class="chip" :aria-pressed="isCustom" @click="openSheet">
+      <button v-if="!presetsOnly || isCustom" type="button" class="chip" :aria-pressed="isCustom" @click="openSheet">
         <CalendarRange :size="16" aria-hidden="true" />
         {{ isCustom ? customLabel : '기간 선택' }}
       </button>

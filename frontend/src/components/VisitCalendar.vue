@@ -14,6 +14,8 @@ import { toIsoDate } from '../composables/useDateFilter'
 const props = defineProps<{
   /** Highlighted day (YYYY-MM-DD), if any. */
   selected?: string | null
+  /** Hide the "today's mood" card below the month (e.g. inside a date picker sheet). */
+  hideToday?: boolean
 }>()
 
 const emit = defineEmits<{ select: [date: string] }>()
@@ -111,7 +113,7 @@ function onMove(pages: Array<{ month: number; year: number }>) {
       </template>
     </Calendar>
 
-    <RouterLink :to="`/days/${today}`" class="today-mood press" :class="{ 'is-set': todayInfo }">
+    <RouterLink v-if="!hideToday" :to="`/days/${today}`" class="today-mood press" :class="{ 'is-set': todayInfo }">
       <span class="today-mood-icon" :style="todayInfo ? { background: todayInfo.tint } : undefined" aria-hidden="true">
         {{ todayInfo?.icon ?? '🙂' }}
       </span>
