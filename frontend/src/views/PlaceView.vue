@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight, ExternalLink, MapPinOff, Users } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import ListOrderToggle from '../components/ListOrderToggle.vue'
 import { RouterLink } from 'vue-router'
 import { errorMessage } from '../api/client'
 import { listVisits } from '../api/visits'
@@ -9,8 +10,8 @@ import WeatherLabel from '../components/WeatherLabel.vue'
 import { createMap, type MapHandle } from '../components/map'
 import StarScore from '../components/ui/StarScore.vue'
 import { thumbnailSrc } from '../composables/useCurrentUser'
-import { formatDayHeading, formatKoreanTime } from '../composables/useDateFilter'
-import { summarizePlace, type PlaceSummary } from '../composables/usePlaces'
+import { formatDayHeading, formatKoreanTime, formatShortDate } from '../composables/useDateFilter'
+import { compareVisitsNewest, summarizePlace, type PlaceSummary } from '../composables/usePlaces'
 import { useVisitWeather } from '../composables/useVisitWeather'
 
 const props = defineProps<{ placeId: number }>()
@@ -25,6 +26,32 @@ const controller = new AbortController()
 
 const weather = useVisitWeather(() => summary.value?.visits.map((visit) => visit.id) ?? [])
 const place = computed(() => summary.value?.place ?? null)
+const order = ref<'newest' | 'oldest'>('newest')
+
+/** Dated visits, oldest first: the basis for "N번째 방문" and the visit flow. */
+const datedOldest = computed(() => (summary.value?.visits ?? []).filter((visit) => visit.localDate).sort((a, b) => compareVisitsNewest(b, a)))
+const ordinal = computed(() => new Map(datedOldest.value.map((visit, index) => [visit.id, index + 1])))
+const reviews = computed(() => {
+  const list = summary.value?.visits ?? []
+  return order.value === 'newest' ? list : [...list].sort((a, b) => compareVisitsNewest(b, a))
+})
+
+/** First and latest visit, and the average gap in days when there are two or more dated visits. */
+const flow = computed(() => {
+  const dated = datedOldest.value
+  if (!dated.length) return null
+  const first = dated[0].localDate!
+  const latest = dated[dated.length - 1].localDate!
+  const days = (Date.parse(latest) - Date.parse(first)) / 86_400_000
+  const gap = dated.length > 1 && days > 0 ? Math.round(days / (dated.length - 1)) : null
+  return { first, latest, gap }
+})
+
+function gapText(days: number): string {
+  if (days < 14) return `평균 ${days}일마다`
+  if (days < 60) return `평균 ${Math.round(days / 7)}주마다`
+  return `평균 ${Math.round(days / 30)}달마다`
+}
 
 async function load() {
   state.value = 'loading'
@@ -85,24 +112,38 @@ onBeforeUnmount(() => {
         {{ summary.category.label }}<template v-if="summary.category.detail"> · {{ summary.category.detail }}</template>
       </p>
       <p v-if="place.address" class="place-address">{{ place.address }}</p>
-      <div class="place-stats tnum">
-        <span><strong>{{ summary.visits.length }}</strong>번 기록</span>
-        <span v-if="summary.rating !== null" class="place-stat-score">내 별점 <StarScore :value="summary.rating.toFixed(1)" :size="16" /></span>
-        <span v-if="summary.latestDate">최근 {{ formatDayHeading(summary.latestDate) }}</span>
-      </div>
       <a v-if="place.providerUrl" :href="place.providerUrl" target="_blank" rel="noopener noreferrer" class="button button-tonal button-block">
         카카오맵에서 평점·리뷰 보기 <ExternalLink :size="16" aria-hidden="true" />
       </a>
     </section>
 
-    <h2 class="feed-title">이곳의 기록</h2>
+    <section class="visit-summary" aria-label="내 방문 요약">
+      <dl class="visit-stats tnum">
+        <div><dt>방문</dt><dd>{{ summary.visits.length }}<small>번</small></dd></div>
+        <div>
+          <dt>내 별점</dt>
+          <dd><StarScore v-if="summary.rating !== null" :value="summary.rating.toFixed(1)" :size="17" /><span v-else class="muted">-</span></dd>
+        </div>
+        <div><dt>첫 방문</dt><dd class="is-date">{{ flow ? formatShortDate(flow.first) : '-' }}</dd></div>
+        <div><dt>최근 방문</dt><dd class="is-date">{{ flow ? formatShortDate(flow.latest) : '-' }}</dd></div>
+      </dl>
+      <p v-if="flow?.gap" class="visit-gap">{{ gapText(flow.gap) }} 다녀갔어요</p>
+    </section>
+
+    <div class="feed-head">
+      <h2 class="feed-title">내 리뷰 <span class="tnum muted">{{ summary.visits.length }}</span></h2>
+      <ListOrderToggle v-if="summary.visits.length > 1" v-model="order" aria-label="리뷰 정렬" />
+    </div>
     <ol class="visit-feed">
-      <li v-for="visit in summary.visits" :key="visit.id" class="visit-entry">
+      <li v-for="visit in reviews" :key="visit.id" class="visit-entry">
         <header class="visit-entry-head">
-          <RouterLink v-if="visit.localDate" :to="{ name: 'day', params: { localDate: visit.localDate } }" class="visit-entry-date">
-            {{ formatDayHeading(visit.localDate) }}
-          </RouterLink>
-          <span v-else class="visit-entry-date">날짜 미정</span>
+          <span class="visit-entry-when">
+            <RouterLink v-if="visit.localDate" :to="{ name: 'day', params: { localDate: visit.localDate } }" class="visit-entry-date">
+              {{ formatDayHeading(visit.localDate) }}
+            </RouterLink>
+            <span v-else class="visit-entry-date">날짜 미정</span>
+            <span v-if="ordinal.get(visit.id)" class="visit-ordinal tnum">{{ ordinal.get(visit.id) === 1 ? '첫 방문' : `${ordinal.get(visit.id)}번째 방문` }}</span>
+          </span>
           <StarScore v-if="visit.rating" :value="visit.rating" :size="15" />
         </header>
         <p class="visit-entry-sub tnum">
@@ -131,9 +172,22 @@ onBeforeUnmount(() => {
 .place-title { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
 .place-category { margin: 0; color: var(--text-2); font-size: 14px; font-weight: 600; }
 .place-address { margin: 0; color: var(--text-3); font-size: 14px; }
-.place-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 10px; color: var(--text-2); font-size: 14px; }
-.place-stats strong { color: var(--text); font-size: 16px; }
-.place-stat-score { display: inline-flex; align-items: center; gap: 4px; }
+.place-hero .button { margin-top: 8px; }
+
+.visit-summary { margin-bottom: 24px; padding: 18px; border-radius: var(--r-card); background: var(--card); }
+.visit-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.visit-stats > div { display: grid; gap: 4px; min-width: 0; text-align: center; }
+.visit-stats > div + div { border-left: 1px solid var(--divider); }
+.visit-stats dt { color: var(--text-3); font-size: 12px; font-weight: 500; }
+.visit-stats dd { margin: 0; color: var(--text); font-size: 18px; font-weight: 700; }
+.visit-stats dd small { margin-left: 1px; font-size: 13px; font-weight: 600; }
+.visit-stats dd.is-date { padding-top: 3px; font-size: 14px; white-space: nowrap; }
+.visit-gap { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--divider); color: var(--text-2); font-size: 14px; text-align: center; }
+
+.feed-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; }
+.feed-head .feed-title { margin: 0; }
+.visit-entry-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.visit-ordinal { padding: 2px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 12px; font-weight: 700; }
 
 .feed-title { margin: 0 2px 10px; font-size: 17px; font-weight: 700; }
 .visit-feed { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
